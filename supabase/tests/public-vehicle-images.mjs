@@ -15,7 +15,7 @@ function fixture({publication='published',stock='Available',kind='drive',afterRe
  const rows={vehicles:[{id:vehicle,plate:'TEST1234',publication,stock_status:stock}],vehicle_photos:[{id:photo,vehicle_id:vehicle,source:kind,position:0,path:vehicle+'/'+(kind==='drive'?photo+'.drive':object+'.webp')}],vehicle_drive_photos:[{photo_id:photo,vehicle_id:vehicle,folder_id:folder,file_id:file,checksum,mime_type:'image/jpeg',size_bytes:jpeg.length}],staff_memberships:[]};
  const folderMeta={id:folder,name:'TEST1234 CAR',mimeType:'application/vnd.google-apps.folder',parents:[root]};
  const fileMeta={id:file,mimeType:'image/jpeg',parents:[folder],size:jpeg.length,md5Checksum:checksum,capabilities:{canDownload:true}};
- const calls={google:[],images:[],storage:[],clients:[],queries:[],writes:0};let handler;
+ const calls={google:[],images:[],storage:[],clients:[],queries:[],writes:0,repairs:[]};let handler;
  const createClient=(_url,key,options)=>{
   calls.clients.push({key,options});const bypass=key==='synthetic-service';
   return {from(table){
@@ -31,7 +31,7 @@ function fixture({publication='published',stock='Available',kind='drive',afterRe
     const query={key,table,fields,filters,orders,limit};calls.queries.push(query);afterQuery(rows,query,calls);
     return Promise.resolve({data:single?data[0]||null:data,error:null}).then(resolve,reject);
    }};return q;
-  },storage:{from(bucket){assert.equal(bucket,'vehicle-photos');assert.equal(key,'synthetic-anon');return {async download(path){calls.storage.push(path);if(errorAt==='storage')throw Error(sensitive);afterRead(rows);return {data:storageData,error:null};}}}},rpc(){calls.writes++;throw Error('No writes')},auth:{getUser(){throw Error('Public route must not authenticate caller')}}};
+  },storage:{from(bucket){assert.equal(bucket,'vehicle-photos');assert.equal(key,'synthetic-anon');return {async download(path){calls.storage.push(path);if(errorAt==='storage')throw Error(sensitive);afterRead(rows);return {data:storageData,error:null};}}}},rpc(name,args){assert.equal(key,'synthetic-service');if(name==='e2_request_photo_repair'){calls.repairs.push(args);return Promise.resolve({data:true,error:null});}calls.writes++;throw Error('No writes')},auth:{getUser(){throw Error('Public route must not authenticate caller')}}};
  };
  const env={SUPABASE_URL:'https://synthetic.supabase.co',SUPABASE_ANON_KEY:'synthetic-anon',SUPABASE_SERVICE_ROLE_KEY:'synthetic-service',E2_DRIVE_ROOT_FOLDER_ID:root,E2_DRIVE_SIGNING_SECRET:'synthetic-only-signing-key-not-for-use',E2_DRIVE_SERVICE_ACCOUNT_JSON:ready?JSON.stringify({client_email:'test@example.test',private_key:'fixture'}):'null'};
  const drive={async metadata(id){calls.google.push(id);if(errorAt==='metadata')throw Error(sensitive);return structuredClone(id===folder?folderMeta:fileMeta)},async image(...args){calls.images.push(args);if(errorAt==='image')throw Error(sensitive);afterRead(rows);return jpeg}};
@@ -135,4 +135,15 @@ test('Drive metadata reads overlap, but no image bytes start before both validat
 test('withdrawal during overlapping metadata still discards the image',async()=>{
  const f=fixture();f.drive.metadata=async id=>{if(id===file)f.rows.vehicles[0].publication='draft';return id===file?f.fileMeta:f.folderMeta;};
  await denied(f);
+});
+
+test('real Drive failures request only the linked photo repair, including publication HEAD checks',async()=>{
+ for(const method of ['GET','HEAD']){
+  const f=fixture({errorAt:'metadata'});await denied(f,{method});
+  assert.equal(JSON.stringify(f.calls.repairs),JSON.stringify([{target:vehicle,failed_photo:photo}]));
+ }
+ const f=fixture();f.fileMeta.md5Checksum='b'.repeat(32);await denied(f);assert.equal(f.calls.repairs.length,1);
+ for(const errorAt of ['vehicles','vehicle_photos','vehicle_drive_photos']){const f=fixture({errorAt});await denied(f);assert.equal(f.calls.repairs.length,0);}
+ for(const f of [fixture(),fixture({publication:'draft'}),fixture({kind:'upload',errorAt:'storage'}),fixture({ready:false})]){await f.request();assert.equal(f.calls.repairs.length,0);}
+ const invalid=fixture({errorAt:'metadata'});await invalid.request('GET','public_vehicle=invalid');assert.equal(invalid.calls.repairs.length,0);
 });

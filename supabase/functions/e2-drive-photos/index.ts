@@ -18,6 +18,11 @@ const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToke
 const ready=()=>!!credentials?.client_email&&!!credentials?.private_key&&signing.length>=32&&FILE_ID.test(root);
 const checked=result=>{if(result.error)throw new Error(result.error.message);return result.data};
 const imageURL=async payload=>url+'/functions/v1/e2-drive-photos?ticket='+encodeURIComponent(await signTicket(payload,signing));
+async function requestRepair(target,failed_photo) {
+  // Only called after server-side linkage/access checks and a real Drive failure.
+  // The database rechecks eligibility, rate limits and dispatches a one-use job.
+  try { await admin.rpc('e2_request_photo_repair',{target,failed_photo}); } catch {}
+}
 
 async function membership(actor,manage=false) {
   if(!UUID.test(actor||''))return false;
@@ -44,7 +49,7 @@ Deno.serve(async req=>{
     if((req.method==='GET'||req.method==='HEAD')&&new URL(req.url).searchParams.has('public_vehicle')){
       // A caller's staff Authorization header never enters this anonymous client.
       const publicClient=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false}});
-      return await publicVehicleImage(req,{publicClient,admin,drive,driveReady:ready,root,headers,variant});
+      return await publicVehicleImage(req,{publicClient,admin,drive,driveReady:ready,root,headers,variant,onDriveFailure:requestRepair});
     }
     if(req.method==='HEAD')return reply(405,{error:'HEAD is available for public vehicle images only.'});
     if(req.method==='GET') {
@@ -62,10 +67,16 @@ Deno.serve(async req=>{
       const car=await getCar(vehicle);
       if(ticket.kind==='preview'&&car.publication!=='draft')return reply(403,{error:'Preview is no longer available.'});
       if(car.publication!=='published'&&!await membership(ticket.actor))return reply(403,{error:'This photo is private.'});
-      await folderFor(car,folder);
-      const meta=await drive.metadata(file);
-      if(!validPhoto(meta,folder)||meta.md5Checksum!==checksum||meta.mimeType!==mime)throw new Error('Drive photo changed or is unavailable. Review its link.');
-      const bytes=await drive.image(file,checksum,mime);
+      let bytes;
+      try {
+        await folderFor(car,folder);
+        const meta=await drive.metadata(file);
+        if(!validPhoto(meta,folder)||meta.md5Checksum!==checksum||meta.mimeType!==mime)throw new Error('Drive photo changed or is unavailable. Review its link.');
+        bytes=await drive.image(file,checksum,mime);
+      } catch(error) {
+        if(ticket.kind==='photo'&&car.publication==='published')await requestRepair(car.id,ticket.id);
+        throw error;
+      }
       // A second access check covers a draft/publication or membership change during the fetch.
       const latest=await getCar(vehicle);
       if(latest.publication!=='published'&&!await membership(ticket.actor))return reply(403,{error:'This photo is private.'});

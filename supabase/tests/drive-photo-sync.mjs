@@ -96,5 +96,57 @@ try{
  const revoked=await start();await as('postgres');await q('update vehicle_photo_sync set enabled=false where vehicle_id=$1',[car]);
  assert.equal((await finish(revoked.lease,'updated',plan))[0].ok,false);
  console.log('Photo sync database: private grants, one-use tokens, atomic replacement, rollback, concurrency, opt-out and preserved sale fields passed.');
+ // Switch the same schema to event-only repair and verify the production gates.
+ await as('postgres');
+ await db.exec('create table vehicle_import_schedule(singleton boolean primary key,actor_id uuid);');
+ await q('insert into vehicle_import_schedule values(true,$1)',[ids.admin]);
+ await db.exec(await readFile('supabase/migrations/20261130165234_event_photo_repair.sql','utf8'));
+ assert.equal((await q('select e2_dispatch_photo_sync() n'))[0].n,0,'Polling retired');
+ const repair=()=>q('select e2_request_photo_repair($1,$2) ok',[car,photos[0].id]);
+ for(const role of ['anon','authenticated']){await as(role);await assert.rejects(repair,/permission/);}
+ await as('service_role');
+ assert.equal((await q('select e2_request_photo_repair($1,$2) ok',[car,randomUUID()]))[0].ok,false);
+ assert.equal((await repair())[0].ok,true);
+ assert.equal((await repair())[0].ok,false,'Duplicate events coalesced');
+ await as('postgres');
+ const event=(await q('select * from net.test_requests order by ctid desc limit 1'))[0];
+ const eventLease=event.body.lease;
+ await as('service_role');
+ assert((await q('select e2_claim_photo_sync($1,$2,$3) job',[car,eventLease,event.headers.Authorization.slice(7)]))[0].job);
+ assert.equal((await finish(eventLease,'unchanged'))[0].ok,true);
+ assert.equal((await q('select enabled from vehicle_photo_sync where vehicle_id=$1',[car]))[0].enabled,false,'Completion disarms');
+ assert.equal((await repair())[0].ok,false,'One-hour cooldown remains after completion');
+ const reset=async()=>{await as('postgres');await q("update vehicle_photo_sync set requested_at=now()-interval '2 hours',lease_until=null,paused=false where vehicle_id=$1",[car]);await as('service_role');};
+ await reset();await q('update vehicle_photo_sync set paused=true where vehicle_id=$1',[car]);assert.equal((await repair())[0].ok,false);
+ await reset();await as('postgres');await q("update vehicles set publication='draft' where id=$1",[car]);await as('service_role');assert.equal((await repair())[0].ok,false);
+ await as('postgres');await q("update vehicles set publication='published' where id=$1",[car]);await q('update staff_memberships set active=false where user_id=$1',[ids.admin]);await as('service_role');assert.equal((await repair())[0].ok,false);
+ await as('postgres');await q('update staff_memberships set active=true where user_id=$1',[ids.admin]);
+ // Ten other cars at the cap must not cause another Drive request.
+ const extras=[];
+ for(let i=0;i<10;i++){
+  const id=randomUUID();extras.push(id);
+  await q("insert into vehicles(id,plate,brand,model,year,engine_litres,transmission,fuel_type,price,stock_status) values($1,$2,'Honda','CR-V',2018,1.5,'Auto','PETROL',61990,'Sold')",[id,'CAP'+i]);
+  await q('insert into vehicle_photo_sync(vehicle_id,folder_id,actor_id,requested_at) values($1,$2,$3,now())',[id,'cap_folder_12345_'+i,ids.admin]);
+ }
+ await as('service_role');assert.equal((await repair())[0].ok,false,'Global ten-per-hour cap');
+ await as('postgres');await q("update vehicle_photo_sync set requested_at=null,lease_until=now()+interval '5 minutes' where vehicle_id=any($1::uuid[])",[extras.slice(0,8)]);
+ await as('service_role');assert.equal((await repair())[0].ok,false,'Global three-in-flight cap');
+ await as('postgres');await q('update vehicle_photo_sync set lease_until=null,requested_at=null where vehicle_id=any($1::uuid[])',[extras]);
+ // Mixed uploaded/Drive albums are never replaced automatically.
+ await q("update vehicles set publication='draft' where id=$1",[car]);
+ const upload=randomUUID();await q("insert into storage.objects(bucket_id,name) values('vehicle-photos',$1)",[car+'/'+upload+'.webp']);
+ await q("insert into vehicle_photos(id,vehicle_id,path,position,source) values($1,$2,$3,2,'upload')",[upload,car,car+'/'+upload+'.webp']);
+ await q("update vehicles set publication='published' where id=$1",[car]);await as('service_role');assert.equal((await repair())[0].ok,false);
+ await as('postgres');const fresh=randomUUID(),freshFolder='new_folder_1234567890';
+ await q("insert into vehicles(id,plate,brand,model,year,engine_litres,transmission,fuel_type,price,stock_status) values($1,'NEW123','Honda','CR-V',2018,1.5,'Auto','PETROL',61990,'Sold')",[fresh]);
+ await q('select e2_attach_drive_photos($1,$2,$3,$4)',[ids.admin,fresh,'NEW123',JSON.stringify([{...plan[0],folder_id:freshFolder}])]);
+ await q("update vehicles set publication='published' where id=$1",[fresh]);
+ const freshPhoto=(await q('select id from vehicle_photos where vehicle_id=$1',[fresh]))[0].id;
+ await as('service_role');assert.equal((await q('select e2_request_photo_repair($1,$2) ok',[fresh,freshPhoto]))[0].ok,true,'Previously unenrolled vehicle can repair');
+ await as('postgres');const freshEvent=(await q('select * from net.test_requests order by ctid desc limit 1'))[0];
+ await as('service_role');assert((await q('select e2_claim_photo_sync($1,$2,$3) job',[fresh,freshEvent.body.lease,freshEvent.headers.Authorization.slice(7)]))[0].job);
+ await q('update vehicle_photo_sync set paused=true where vehicle_id=$1',[fresh]);
+ assert.equal((await q("select e2_finish_photo_sync($1,$2,'unchanged',null) ok",[fresh,freshEvent.body.lease]))[0].ok,false,'Pause revokes in-flight commit');
+ console.log('Event repair: server-only authorization, exact photo linkage, cooldown, pause, draft/admin revocation, global caps, new enrollment and mixed-album protection passed.');
 }finally{await db.close();}
 

@@ -14,7 +14,7 @@ export function validUploadPath(path,vehicle){
   return parts.length===2&&parts[0]===vehicle&&/^[0-9a-f-]{36}\.webp$/.test(parts[1])&&UUID.test(parts[1].slice(0,-5));
 }
 
-export async function publicVehicleImage(req,{publicClient,admin,drive,driveReady,root,headers,variant}){
+export async function publicVehicleImage(req,{publicClient,admin,drive,driveReady,root,headers,variant,onDriveFailure}){
   const reply=(status,error=unavailable)=>new Response(JSON.stringify({error}),{status,headers});
   const timings=[];
   const timed=async(name,work)=>{const start=Date.now();try{return await work();}finally{timings.push(name+';dur='+Math.max(0,Date.now()-start));}};
@@ -47,16 +47,21 @@ export async function publicVehicleImage(req,{publicClient,admin,drive,driveRead
       link=await timed('link',readLink);
       if(!link||link.photo_id!==photo.id||link.vehicle_id!==id||!FILE_ID.test(link.folder_id||'')||!FILE_ID.test(link.file_id||'')||
         !/^[a-f0-9]{32}$/.test(link.checksum||'')||!MIME.has(link.mime_type)||!Number.isInteger(link.size_bytes)||link.size_bytes<1||link.size_bytes>MAX_BYTES)return reply(404);
+      try {
       const [folder,meta]=await timed('drive_metadata',()=>Promise.all([drive.metadata(link.folder_id),drive.metadata(link.file_id)]));
-      if(folder.id!==link.folder_id)return reply(404);
+      if(folder.id!==link.folder_id)throw Error(unavailable);
       checkFolder(folder,root,car.plate);
-      if(meta.id!==link.file_id||!validPhoto(meta,link.folder_id)||meta.md5Checksum!==link.checksum||meta.mimeType!==link.mime_type||Number(meta.size)!==link.size_bytes)return reply(404);
+      if(meta.id!==link.file_id||!validPhoto(meta,link.folder_id)||meta.md5Checksum!==link.checksum||meta.mimeType!==link.mime_type||Number(meta.size)!==link.size_bytes)throw Error(unavailable);
       mime=link.mime_type;
       if(req.method==='GET'){
         const load=async()=>{const data=await drive.image(link.file_id,link.checksum,mime);if(data.length!==link.size_bytes||imageType(data)!==mime)throw Error(unavailable);return data;};
         if(variant&&req.headers.get('Accept')?.includes('image/webp')){
           const result=await timed('image',()=>variant({key:id+':'+photo.id+':'+link.file_id+':'+link.checksum,width:params.has('width')?Number(params.get('width')):'original',mime,load}));bytes=result.bytes;mime=result.mime;
         }else bytes=await timed('image',load);
+      }
+      } catch {
+        try { await onDriveFailure?.(id,photo.id); } catch {}
+        return reply(404);
       }
     }else return reply(404);
     // Do not serve a former first photo or a replaced link after any awaited read.
