@@ -2,6 +2,8 @@ name: Deploy E2 Auto to GitHub Pages
 run-name: ${{ inputs.inventory_dispatch && format('Inventory refresh {0} {1}', inputs.inventory_revision, inputs.inventory_dispatch) || 'Deploy E2 Auto' }}
 
 on:
+  schedule:
+    - cron: '3-58/5 * * * *'
   push:
     branches:
       - main
@@ -35,8 +37,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  plan:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.pending.outputs.build }}
+      revision: ${{ steps.pending.outputs.revision }}
+      dispatch: ${{ steps.pending.outputs.dispatch }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read the non-secret pending publication ticket
+        id: pending
+        env:
+          INVENTORY_REVISION: ${{ inputs.inventory_revision || '' }}
+          INVENTORY_DISPATCH: ${{ inputs.inventory_dispatch || '' }}
+          RESTORE: ${{ inputs.restore_previous || false }}
+        run: node scripts/inventory-refresh-poll.mjs
+  deploy:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -76,7 +100,7 @@ jobs:
         run: |
           node supabase/tests/seo.mjs
           node supabase/tests/languages.mjs
-          node --test supabase/tests/stock.mjs supabase/tests/pages-artifact.mjs supabase/tests/inventory-refresh-worker.mjs
+          node --test supabase/tests/stock.mjs supabase/tests/pages-artifact.mjs supabase/tests/inventory-refresh-worker.mjs supabase/tests/inventory-refresh-poll.mjs
           python3 supabase/tests/pages-restore.py
 
       - name: Verify configured stock failure notification target
@@ -90,8 +114,8 @@ jobs:
         if: ${{ !inputs.restore_previous }}
         env:
           BOOTSTRAP: ${{ inputs.bootstrap_registry || false }}
-          INVENTORY_REVISION: ${{ inputs.inventory_revision || '' }}
-          INVENTORY_DISPATCH: ${{ inputs.inventory_dispatch || '' }}
+          INVENTORY_REVISION: ${{ needs.plan.outputs.revision }}
+          INVENTORY_DISPATCH: ${{ needs.plan.outputs.dispatch }}
         run: |
           args=()
           if [ "$BOOTSTRAP" = true ]; then args+=(--bootstrap); fi

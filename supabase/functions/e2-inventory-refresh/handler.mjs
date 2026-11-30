@@ -31,11 +31,20 @@ export async function publicationMatches(job,manifest,stock,sitemap,soldStock){
   return manifest.publicationHashes?.stock===await hash(stock)&&manifest.publicationHashes?.sitemap===await hash(sitemap);
  }catch{return false;}
 }
-export function createHandler({store,githubToken,fetchImpl=fetch,now=Date.now}){
+export function createHandler({store,githubToken,polling=false,fetchImpl=fetch,now=Date.now}){
  const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
  return async req=>{
-  if(req.method!=='POST')return reply(405,{error:'Use POST'});
   if(req.headers.get('Origin'))return reply(403,{error:'Database dispatch only'});
+  if(req.method==='GET'&&polling&&new URL(req.url).search==='?pending=1'){
+   try{
+    const job=await store.pending();
+    if(job?.pending===false)return reply(200,{pending:false});
+    if(job?.pending!==true||!revision(job.revision)||!uuid.test(job.dispatch)||!Number.isFinite(Date.parse(job.started_at)))throw Error('Invalid pending ticket');
+    // Explicit projection: never return leases, capability tokens or private rows.
+    return reply(200,{pending:true,revision:job.revision,dispatch:job.dispatch,started_at:job.started_at});
+   }catch{return reply(503,{error:'Publication queue unavailable'});}
+  }
+  if(req.method!=='POST')return reply(405,{error:'Use POST'});
   const auth=req.headers.get('Authorization')||'';
   if(!/^Bearer e2refresh_[a-f0-9]{64}$/.test(auth))return reply(401,{error:'Invalid dispatch'});
   try{
@@ -45,7 +54,7 @@ export function createHandler({store,githubToken,fetchImpl=fetch,now=Date.now}){
    if(!await store.claimDispatch(body.dispatch_id,auth.slice(7)))return reply(403,{error:'Dispatch expired or used'});
    const job=await store.claim();if(!job)return reply(200,{processed:false});
    if(!uuid.test(job.dispatch)||!uuid.test(job.lease)||!revision(job.revision)||!['dispatch','check'].includes(job.action))throw Error('Invalid job');
-   let outcome,retrySeconds=0;
+   let outcome,retrySeconds=0,githubStatus=null;
    if(job.action==='check'){
     outcome='waiting';
     try{
@@ -57,7 +66,7 @@ export function createHandler({store,githubToken,fetchImpl=fetch,now=Date.now}){
       if((!manifest.stockFeeds||sold?.ok)&&await publicationMatches(job,manifest,await s.text(),await x.text(),sold?await sold.text():undefined))outcome='deployed';
      }
     }catch{/* Keep the attempt outstanding; a stale CDN response is not success. */}
-    if(outcome==='waiting'){
+    if(outcome==='waiting'&&!polling){
      try{
       // Public workflow metadata only. A completed run is not a publication receipt;
       // only a known failed attempt shortens the retry wait.
@@ -67,7 +76,8 @@ export function createHandler({store,githubToken,fetchImpl=fetch,now=Date.now}){
        if(run?.status==='completed'&&['failure','cancelled','timed_out','action_required','startup_failure'].includes(run.conclusion))outcome='build_failed';}
      }catch{/* Missing/ambiguous run metadata is handled by the persistent timeout. */}
     }
-   }else if(!githubToken){outcome='unconfigured';}
+   }else if(polling){outcome='waiting';} // GitHub polls the non-secret ticket; no personal token.
+   else if(!githubToken){outcome='unconfigured';}
    else{
     try{
      const response=await fetchImpl('https://api.github.com/repos/Bennychow1979/e2-auto-web/actions/workflows/deploy-pages.yml/dispatches',{
@@ -75,13 +85,14 @@ export function createHandler({store,githubToken,fetchImpl=fetch,now=Date.now}){
        'Authorization':'Bearer '+githubToken,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'E2-Auto-Inventory-Refresh'},
       body:JSON.stringify({ref:'main',inputs:{inventory_revision:job.revision,inventory_dispatch:job.dispatch}})
      });
+     githubStatus=response.status;
      outcome=response.ok?'dispatched':response.status>=400&&response.status<500?'rejected':'uncertain';
      if(outcome==='rejected')retrySeconds=Math.min(86400,Math.max(0,Math.ceil(Number(response.headers.get('Retry-After'))||0),
       response.headers.get('X-RateLimit-Remaining')==='0'?Math.ceil((Number(response.headers.get('X-RateLimit-Reset'))*1000-now())/1000)||0:0));
     }catch{outcome='uncertain';}
    }
    if(!await store.finish(job,outcome,retrySeconds))throw Error('Lease changed');
-   return reply(200,{processed:true,outcome});
+   return reply(200,{processed:true,outcome,...(githubStatus===null?{}:{github_status:githubStatus})});
   }catch{return reply(500,{error:'Inventory refresh worker could not finish'});}
  };
 }

@@ -1,5 +1,7 @@
 # Inventory change rebuild: approved design, activation off
 
+Historical design notes below. For the current production transport and activation, see [Automatic inventory publication](inventory-publication-poll.md).
+
 The owner approved rebuilding after authoritative inventory changes, with one daily full reconciliation. A Notion-originated change enters the same path only after its inventory write succeeds. This approval covers the local design and simulation; it does not create a token, webhook, schedule, permission, account or deployment.
 
 `data/inventory-refresh-policy.json` selects `events-with-backup`, a 30-second coalescing window and a 1,440-minute reconciliation interval. `enabled` remains false. Ten minutes is a proposed normal-operation target, not a guaranteed maximum. Missed events can remain stale until the daily reconciliation plus build/deploy time; failures extend that delay. The eventual daily wall-clock time remains an activation detail.
