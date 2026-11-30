@@ -43,6 +43,7 @@ try{
  await db.exec(await readFile('supabase/migrations/'+f+'.sql','utf8'));
  await db.exec("reset role;create schema if not exists net;create table net.test_requests(headers jsonb,body jsonb);create function net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds integer) returns bigint language plpgsql as $$begin insert into net.test_requests values(headers,body);return 1;end;$$;");
  await db.exec(await readFile('supabase/migrations/20261130162557_drive_photo_sync.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261130164101_photo_sync_hour_boundaries.sql','utf8'));
  const car=randomUUID();
  await db.query("insert into vehicles(id,plate,brand,model,year,engine_litres,transmission,fuel_type,price,stock_status) values($1,'TEST123','Honda','CR-V',2018,1.5,'Auto','PETROL',61990,'Sold')",[car]);
  await db.query('select e2_attach_drive_photos($1,$2,$3,$4)',[ids.admin,car,'TEST123',JSON.stringify([plan[0]])]);
