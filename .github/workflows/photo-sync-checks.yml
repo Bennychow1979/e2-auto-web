@@ -1,0 +1,22 @@
+name: Verify Drive photo synchronization
+on:
+  pull_request:
+    paths: ['supabase/functions/e2-drive-photo-sync/**', 'supabase/functions/e2-drive-photos/**', 'supabase/migrations/**', 'supabase/tests/drive-photo-sync.mjs', '.github/workflows/photo-sync-checks.yml']
+  push:
+    branches: [main]
+    paths: ['supabase/functions/e2-drive-photo-sync/**', 'supabase/functions/e2-drive-photos/**', 'supabase/migrations/**', 'supabase/tests/drive-photo-sync.mjs', '.github/workflows/photo-sync-checks.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node supabase/tests/drive-photo-sync.mjs
+      - run: node supabase/tests/drive-photos.mjs
+      - run: node supabase/tests/drive-handler.mjs
