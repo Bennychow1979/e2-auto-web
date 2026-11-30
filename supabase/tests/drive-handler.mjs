@@ -11,7 +11,7 @@ const rows={
   vehicle_photos:[{id:photo,vehicle_id:vehicle,source:'drive'}],
   vehicle_drive_photos:[{photo_id:photo,vehicle_id:vehicle,folder_id:folder,file_id:file,checksum,mime_type:'image/jpeg'}]
 };
-let googleCalls=0,handler;
+let googleCalls=0,handler,failImage=false;const repairs=[];
 function createClient(_url,key,options={}) {
   const bypass=key==='service',staff=options.global?.headers.Authorization==='Bearer valid-admin';
   return {
@@ -28,7 +28,7 @@ function createClient(_url,key,options={}) {
         }
       };return q;
     },
-    rpc:async()=>({data:1,error:null})
+    rpc:async(name,args)=>{if(name==='e2_request_photo_repair')repairs.push(args);return {data:1,error:null};}
   };
 }
 const env={SUPABASE_URL:'https://example.supabase.co',SUPABASE_ANON_KEY:'anon',SUPABASE_SERVICE_ROLE_KEY:'service',E2_DRIVE_ROOT_FOLDER_ID:root,E2_DRIVE_SIGNING_SECRET:secret,E2_DRIVE_SERVICE_ACCOUNT_JSON:JSON.stringify({client_email:'test@example.test',private_key:'test'})};
@@ -42,7 +42,7 @@ vm.runInNewContext(source,{
   createImageVariants,googleDrive:()=>({
     metadata:async id=>{googleCalls++;return id===root?{name:'E2 Vehicle Uploads',mimeType:'application/vnd.google-apps.folder'}:id===folder?{name:'VBH4735 CIVIC',mimeType:'application/vnd.google-apps.folder',parents:[root]}:{id:file,mimeType:'image/jpeg',parents:[folder],size:100,md5Checksum:checksum,capabilities:{canDownload:true}}},
     list:async()=>{googleCalls++;return []},
-    image:async()=>new Uint8Array([255,216,255])
+    image:async()=>{if(failImage)throw Error('Drive unavailable');return new Uint8Array([255,216,255]);}
   })
 });
 async function post(body,authorization='',origin='https://e2auto.my',apikey='') {
@@ -80,3 +80,11 @@ assert.equal((await handler(new Request(publicURLs.photos[0].url))).status,403,'
 const tampered=publicURLs.photos[0].url+'x';
 assert.equal((await handler(new Request(tampered))).status,400);
 console.log('PASS Edge handler: origin, Auth verification, draft RLS, staff revocation, published-only public images and signed tickets');
+failImage=true;
+assert.equal((await handler(new Request(staffURLs.photos[0].url))).status,400);
+assert.equal(repairs.length,0,'Private draft failures never repair');
+rows.vehicles[0].publication='published';
+assert.equal((await handler(new Request(publicURLs.photos[0].url))).status,400);
+assert.equal(JSON.stringify(repairs),JSON.stringify([{target:vehicle,failed_photo:photo}]));
+await handler(new Request(tampered));assert.equal(repairs.length,1,'Bad ticket never queues a repair');
+console.log('PASS signed photo failure queues the linked published album only');
