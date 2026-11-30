@@ -17,6 +17,7 @@ test('transactional inventory outbox, permissions, coalescing, retry, receipt an
    create function net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds integer) returns bigint language plpgsql as $$begin insert into net.test_requests values(url,headers,body);return 1;end;$$;
    grant usage on schema public to anon,authenticated,service_role;`);
   await db.exec(await readFile(new URL('../migrations/202610310001_inventory_refresh.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../migrations/20261130173821_inventory_publication_poll.sql',import.meta.url),'utf8'));
   const state=async()=>(await db.query('select * from e2_inventory_refresh')).rows[0];
   const claim=async()=>(await db.query('select e2_claim_inventory_refresh() job')).rows[0].job;
   const finish=async(job,outcome)=>(await db.query('select e2_finish_inventory_refresh($1,$2,$3) ok',[job.lease,job.dispatch,outcome])).rows[0].ok;
@@ -102,6 +103,17 @@ test('transactional inventory outbox, permissions, coalescing, retry, receipt an
    const check=createHandler({store,fetchImpl:async url=>new Response(await readFile(join(out,new URL(url).pathname.slice(1)),'utf8'))});
    await due();const result=await check(await invocation());assert.equal(result.status,200);assert.equal((await result.json()).outcome,'deployed');
    const s=await state();assert.equal(String(s.deployed_revision),inputs.inventory_revision);assert.equal(s.dispatch_id,null);assert.equal(s.first_dirty_at,null);
+  });
+  await t.test('poll ticket is service-only, read-only and does not expose private lease fields',async()=>{
+   const pending=async()=>(await db.query('select e2_inventory_publication_request() ticket')).rows[0].ticket;
+   assert.deepEqual(await pending(),{pending:false});
+   for(const role of ['anon','authenticated']){await db.exec('set role '+role);await assert.rejects(pending(),/permission/);await db.exec('reset role');}
+   await db.query("update vehicles set publication='published',price=4 where id=$1",[id]);await due();const active=await claim();
+   await db.exec('set role service_role');const ticket=await pending();assert.equal(ticket.dispatch,active.dispatch);assert.equal(ticket.revision,active.revision);
+   assert.deepEqual(Object.keys(ticket).sort(),['dispatch','pending','revision','started_at']);
+   await db.exec('reset role');const before=await state();await pending();assert.deepEqual(await state(),before,'Reading does not mutate queue');
+   await db.exec('update e2_inventory_refresh set enabled=false');assert.deepEqual(await pending(),{pending:false});
+   await db.exec("update e2_inventory_refresh set enabled=true,dispatched_at=now()-interval '31 minutes'");assert.deepEqual(await pending(),{pending:false});
   });
  }finally{await db.close();}
 });

@@ -19,7 +19,7 @@
     "test:operations": "node supabase/tests/operations.mjs && node tests/operations-browser.mjs && node tests/runner-notifications-browser.mjs && node tests/operations-login-browser.mjs",
     "preview:operations": "node tests/serve-operations.mjs",
     "test:runner-notifications": "node tests/runner-whatsapp.mjs && node tests/runner-acceptance.mjs && node tests/runner-whatsapp-browser.mjs && node tests/runner-notifications-browser.mjs",
-    "test:inventory-refresh": "node --test supabase/tests/inventory-refresh-db.mjs supabase/tests/inventory-refresh-worker.mjs",
+    "test:inventory-refresh": "node --test supabase/tests/inventory-refresh-db.mjs supabase/tests/inventory-refresh-worker.mjs supabase/tests/inventory-refresh-poll.mjs",
     "test:campaign": "node --test tests/campaign-core.mjs && node tests/campaign-db.mjs",
     "test:campaign:browser": "node tests/campaign-browser.mjs",
     "test:whatsapp": "node --test tests/aira-otp.mjs tests/aira-otp-sender.mjs"

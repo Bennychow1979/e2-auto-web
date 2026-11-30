@@ -1,0 +1,17 @@
+# Automatic inventory publication: deployed transport
+
+On 2026-12-01 the production dispatcher received HTTP 401 from GitHub. This was an authentication failure of E2_INVENTORY_GITHUB_TOKEN, not a photo gate or a rejected inventory revision. The owner authorized repair, testing and deployment without further intervention.
+
+The deployed refresh worker now uses polling transport and does not read or send that personal credential. Existing Supabase inventory triggers, 30-second coalescing, one-minute cron, leases, daily reconciliation and receipt acknowledgement remain. The worker prepares one pending publication ticket and checks the live site until that exact generation is visible.
+
+GitHub's existing deploy-pages.yml runs a lightweight planning job every five minutes (minutes 3, 8, 13, etc.). It fetches only the non-secret publication ticket. No pending change means no npm install, inventory/photo scan or full build. Scheduled runs may be delayed by GitHub; five minutes is a cadence, not a deadline. Full deployment typically takes another several minutes. Existing main pushes/manual releases remain available.
+
+GET e2-inventory-refresh?pending=1 returns only pending, revision, dispatch and started_at. These opaque receipt fields are already public in the deployed manifest; they grant no database write or acknowledgement authority. Internal lease IDs, capability tokens, credentials, customer details and private inventory never appear. The backing RPC is service-role-only. Public GET cannot claim, enqueue, finish or change a job. POST still requires the existing database-generated one-use capability. Browser Origin requests remain rejected and there is no CORS.
+
+The planning script validates ticket format/age before writing GitHub outputs. A scheduled queue outage fails closed. A main push/manual code release can still proceed without a receipt when the queue is unavailable. A scheduled run skips a duplicate if the exact complete publication and hashes are already live while database acknowledgement catches up. The existing shared Pages concurrency group serializes planning and deployment.
+
+The full release still rereads authoritative public inventory, validates all public cover images, checks the projection immediately before deployment and verifies live manifest/stock/sold/sitemap bytes afterward. Database acknowledgement independently checks the matching dispatch, revision, snapshot time and hashes. Building or HTTP acceptance is never treated as publication success. Newer edits remain pending for a later generation. Failed builds retain the previous site and are retried by subsequent poll runs, with the existing coordinator's timeout/backoff for expired attempts.
+
+No new GitHub token, Supabase secret or elevated workflow permission is required. The obsolete credential is unused and can be removed separately. This queue poll does not enable hourly Drive-folder scanning and uses no AI tokens. Repository Actions usage still applies to the short planning jobs.
+
+Validation: npm run test:inventory-refresh (27 checks including queue grants/privacy, no-token dispatch, invalid/stale output rejection, no-op ticks, duplicate publication suppression, exact receipt acknowledgement, and preservation of newer changes). Production acceptance must include a real queue ticket, successful Pages deployment and cleared database checkpoint, followed by a scheduled no-op.
