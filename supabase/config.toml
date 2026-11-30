@@ -38,3 +38,7 @@ verify_jwt = false
 # Dedicated AIRA secret checked in constant time by the handler; no browser CORS.
 [functions.verify-viewing-contact]
 verify_jwt = false
+
+# One-use database capability, server only; opt-in vehicle albums.
+[functions.e2-drive-photo-sync]
+verify_jwt = false
