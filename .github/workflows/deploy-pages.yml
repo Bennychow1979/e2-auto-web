@@ -3,7 +3,7 @@ run-name: ${{ inputs.inventory_dispatch && format('Inventory refresh {0} {1}', i
 
 on:
   schedule:
-    - cron: '3,8,13,18,23,28,33,38,43,48,53,58 * * * *'
+    - cron: '*/5 * * * *'
   push:
     branches:
       - main
