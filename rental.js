@@ -987,8 +987,8 @@ async function openDetail(id, refresh){
   <pre id="waPrev" hidden style="white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:12px;font:13px/1.5 inherit;margin:0 0 12px">${esc(waMsg([r], 'owner'))}</pre>
   <pre id="waPrev2" hidden style="white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:12px;font:13px/1.5 inherit;margin:0 0 12px">${esc(waMsg(grp, 'owner'))}</pre>`; })()}
   <div class="kv">
-    <div>贷款额 Loan</div><div>${money(r.loan_amount)} × ${r.tenure}</div>
-    <div>月供 Monthly</div><div><b>${money(r.monthly)}</b></div>
+    <div>贷款额 Loan</div><div>${money(r.loan_amount)}</div>
+    <div>月供 Monthly</div><div><b>${money(r.monthly)} × ${r.tenure}</b></div>
     <div>首期日 First pmt</div><div>${fd(r.first_payment_date)}${r.due_day?' · 每月 every '+esc(r.due_day):''}</div>
     <div>已付 Paid</div><div>${r.paid_count} 期${r.paid_count_excel?`（${r.paid_count_excel} 系统外 / before system）`:''} <span class="hint">· 逾期数字不对？按下面「修改贷款资料」改系统外已付期数</span></div>
     <div>下期 Next due</div><div>${r.status==='CLOSED'?'—':r.next_due==null?(r.pending?'⏳ 待放款，首期日未定 Pending disbursement':'—'):fd(r.next_due)+' （'+(r.days_left<0?'逾期 overdue '+(-r.days_left)+' 天 days':'in '+r.days_left+' days')+'）'}</div>
