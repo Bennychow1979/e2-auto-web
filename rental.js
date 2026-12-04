@@ -30,6 +30,7 @@ const money = n => n == null ? '' : 'RM' + Number(n).toLocaleString('en-MY', {ma
 const fd = s => s ? s.slice(8,10) + '/' + s.slice(5,7) + '/' + s.slice(0,4) : '—';
 const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const UP = v => (typeof v === 'string' ? v.toUpperCase() : v);
+const CARSOME_REF2_NOTE = 'CARSOME REF-2 (AGREEMENT NO) 还没拿到，要向 officer 问';
 const STATUS_CN = {OVERDUE:'逾期 Overdue', URGENT:'3 天内 Due soon', SOON:'7 天内 Due soon', UPCOMING:'14 天内 Upcoming', OK:'正常 OK', CLOSED:'已结束 Closed', PENDING:'待放款 Pending disbursement'};
 const METHODS = ['CDM','PAY BILL','TRANSFER','DISB DEDUCT','JOMPAY','CASH','OTHER'];
 const AGENTS = [];
@@ -244,12 +245,12 @@ function render(){
     <td><input type="checkbox" class="sel" data-id="${esc(r.id)}" ${selected.has(r.id)?'checked':''}></td>
     <td><b>${esc(r.plate)}</b>${r.check?' <span class="chip" style="background:var(--warn-bg);color:var(--warn);font-size:11px" title="'+esc(r.check_note)+'">⚠ 待核实</span>':''}<br><span class="hint">${esc([r.brand,r.model,r.year].filter(Boolean).join(' '))}</span>${r.pending?'':'<br><button class="btn wa" data-wa="'+esc(r.id)+'">📋 WhatsApp</button>'}</td>
     <td><span class="chip s-${esc(r.status)}">${STATUS_CN[r.status]||r.status}${r.status==='OVERDUE'?' '+(-r.days_left)+'d':''}</span></td>
-    <td>${r.status==='CLOSED' ? '<span class="chip s-CLOSED">已结束 Closed</span>' : r.rented ? '<span class="chip s-OK">已租出 Rented</span>' : r.booking ? '<span class="chip s-PENDING">已预订 Reserved'+(r.pending?' · Pre-booking':'')+'</span>' : r.pending ? '<span class="chip s-PENDING">在库 · Pre-booking</span>' : '<span class="chip s-UPCOMING">在库 In stock</span>'}<br>${r.booking?'📌 '+esc(r.booking.to||'')+(r.booking.phone?' <span class="hint">'+esc(r.booking.phone)+'</span>':'')+(r.booking.partner?' <span class="chip s-UNK" style="font-size:11px">'+esc(r.booking.partner)+'</span>':'')+(r.booking.deposit?' <span class="hint">· deposit '+money(r.booking.deposit)+'</span>':''):esc(r.holder||'—')+(r.holder_phone?' <span class="hint">'+esc(r.holder_phone)+'</span>':'')+(r.partner?' <span class="chip s-UNK" style="font-size:11px">'+esc(r.partner)+'</span>':'')} <span class="hint">${esc(r.holder_date||'')}${r.rented&&r.actual_rent?' · '+money(r.actual_rent):(!r.rented&&r.target_price?' · upfront '+money(r.target_price):'')}${r.gps?' · GPS':''}${r.spare_key?' · 🔑':''}</span>${r.adv_due?'<br><span class="chip" style="background:var(--warn-bg);color:var(--warn);font-size:11px">💰 ADV '+money(r.adv_installment)+' 待收</span>':r.adv_lost?'<br><span class="chip s-CLOSED" style="font-size:11px">💸 ADV '+money(r.adv_installment)+' 收不回</span>':''}</td>
+    <td>${r.status==='CLOSED' ? '<span class="chip s-CLOSED">已结束 Closed</span>' : r.rented ? '<span class="chip s-OK">已租出 Rented</span>' : r.booking ? '<span class="chip s-PENDING">已预订 Reserved'+(r.pending?' · Pre-booking':'')+'</span>' : r.pending ? '<span class="chip s-PENDING">在库 In stock · Pre-booking</span>' : '<span class="chip s-UPCOMING">在库 In stock</span>'}<br>${r.booking?'📌 '+esc(r.booking.to||'')+(r.booking.phone?' <span class="hint">'+esc(r.booking.phone)+'</span>':'')+(r.booking.partner?' <span class="chip s-UNK" style="font-size:11px">'+esc(r.booking.partner)+'</span>':'')+(r.booking.deposit?' <span class="hint">· deposit '+money(r.booking.deposit)+'</span>':''):esc(r.holder||'—')+(r.holder_phone?' <span class="hint">'+esc(r.holder_phone)+'</span>':'')+(r.partner?' <span class="chip s-UNK" style="font-size:11px">'+esc(r.partner)+'</span>':'')} <span class="hint">${esc(r.holder_date||'')}${r.rented&&r.actual_rent?' · '+money(r.actual_rent):(!r.rented&&r.target_price?' · upfront '+money(r.target_price):'')}${r.gps?' · GPS':''}${r.spare_key?' · 🔑':''}</span>${r.adv_due?'<br><span class="chip" style="background:var(--warn-bg);color:var(--warn);font-size:11px">💰 ADV '+money(r.adv_installment)+' 待收</span>':r.adv_lost?'<br><span class="chip s-CLOSED" style="font-size:11px">💸 ADV '+money(r.adv_installment)+' 收不回</span>':''}</td>
     <td>${r.status==='CLOSED'?'—':fd(r.next_due)}</td>
     <td>${r.paid_count} / ${r.tenure}</td>
     <td>${esc(r.owner_name||'')}<br><span class="hint">${esc(r.owner_phone||'')}</span></td>
     <td>${esc(r.agent||'')}</td><td>${esc(r.financier)}</td><td>${money(r.monthly)}</td>
-    <td class="mono">${r.pending&&!r.pay_to?'<span class="hint">待放款 Pending</span>':esc(r.pay_bank)+' '+esc(r.pay_to)+(r.pay_reference?' · Ref '+esc(r.pay_reference):'')}</td>
+    <td class="mono">${r.pending&&!r.pay_to?'<span class="hint">⏳ 待放款 Pending disbursement</span>':esc(r.pay_bank)+' '+esc(r.pay_to)+(r.pay_reference?' · Ref '+esc(r.pay_reference):'')}</td>
   </tr>`).join('');
   document.querySelectorAll('tr.r').forEach(tr => tr.onclick = e => { if (e.target.closest('input,button')) return; openDetail(tr.dataset.id); });
   document.querySelectorAll('button.wa').forEach(b => b.onclick = e => { e.stopPropagation(); copyWA([b.dataset.wa]); });
@@ -280,7 +281,8 @@ async function saveContract(v, existing){
     // Carry computed fields in v so both ordinary saves and atomic moves receive them.
     if (v.check_note_auto && !body.check_note) v.check_note = v.check_note_auto;
     delete v.check_note_auto;
-    if (v.financier === 'CARSOME' && v.jompay_ref2 && /^CARSOME REF-2/i.test(body.check_note||'')) v.check_note = '';
+    // Only clear the exact generated reminder, never staff notes with the same prefix.
+    if (v.financier === 'CARSOME' && (v.jompay_ref2 || v.pending_disbursement) && String(body.check_note||'').trim().toUpperCase() === CARSOME_REF2_NOTE.toUpperCase()) v.check_note = '';
     if (v.plate !== existing.plate) {
       // Plate correction: one RPC moves the record atomically (new id created, old id marked MOVED, or nothing at all).
       const newId = v.plate.replace(/[^A-Z0-9]/g,'-').replace(/^-+|-+$/g,'');
@@ -423,9 +425,9 @@ function waMsg(list, mode){
 function copyWA(ids, mode){
   const all = ids.map(id => rows.find(r => r.id === id)).filter(Boolean);
   const list = all.filter(paymentEligible);
-  if (all.length && !list.length) { toast('待放款的车还没有户口号码，不能发付款资料 Pending disbursement — no payment details yet'); return; }
+  if (all.length && !list.length) { toast('待放款的车还没有户口号码，不能发付款资料 Pending disbursement — no payment details to send'); return; }
   if (!list.length) { toast('没有选到车 No car selected'); return; }
-  if (list.length < all.length) toast(`已跳过 ${all.length - list.length} 台待放款的车 Skipped pending cars`);
+  if (list.length < all.length) toast(`已跳过 ${all.length - list.length} 台待放款的车 Skipped ${all.length - list.length} pending car(s)`);
   const text = waMsg(list, mode);
   const ok = () => toast(`已复制 ${list.length} 台车的 WhatsApp 信息`);
   const fallback = () => {
@@ -501,7 +503,7 @@ const F = [
   ['plate','车牌 Plate','text',1],['brand','品牌 Brand','text',1],['model','型号 Model','text',1],['year','年份 Year','text',1],
   ['owner_name','车主 Owner name（打几个字母会出现旧车主，选了自动填电话）','text',1],['owner_phone','车主电话 Owner phone','tel',1],['agent','Agent','select',1],
   ['financier','财务公司 Financier','select',1],
-  ['pending_disbursement','⏳ 贷款还没放款 Loan not disbursed yet（户口号码、首期日先留空；车先入库接 pre-booking，不能租出 · account no & first payment left blank; pre-booking only, no rent-out）','check'],
+  ['pending_disbursement','⏳ 贷款还没放款 Loan not disbursed yet','check'],
   ['account_no','户口号码 Account / Agreement No','text',1],['jompay_ref2','JomPAY Ref-2 = Agreement No（从 payment advice / officer 拿）','text'],
   ['loan_amount','贷款额 Loan RM','number',1],['monthly','月供 Monthly RM','number',1],['tenure','期数 Tenure (months)','number',1],
   ['first_payment_date','首期日 First payment','date',1],['due_day','每月几号 Due day','text'],['deliver_date','交车日 Delivery date','date'],
@@ -519,7 +521,7 @@ function formHtml(r = {}){
       const o = k === 'financier' ? allFins().map(f=>f.code) : allAgents();
       inp = `<select id="f_${k}"><option value="">—</option>${o.map(v=>`<option ${r[k]===v?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
     } else if (t === 'check') {
-      return `<div class="field check" id="w_${k}"><label style="color:var(--ink)"><input type="checkbox" id="f_${k}" ${r[k]===true?'checked':''}> ${l}</label><div class="errmsg" id="e_${k}"></div></div>`;
+      return `<div class="field check" id="w_${k}"><label style="color:var(--ink)"><input type="checkbox" id="f_${k}" ${r[k]===true?'checked':''}> ${l}</label><div class="hint" style="margin:2px 0 0 24px">户口号码、首期日可先留空；车先入库接 pre-booking，不能租出。<br>Account no &amp; first payment date may be left blank; car is listed for pre-booking but cannot be rented out.</div><div class="errmsg" id="e_${k}"></div></div>`;
     } else {
       inp = `<input id="f_${k}" type="${t}" value="${esc(r[k] ?? '')}" ${t==='number'?'inputmode="decimal" min="0"':''} ${k==='account_no'?'inputmode="numeric"':''} ${k==='owner_name'?'list="ownerList" autocomplete="off"':''}>`;
     }
@@ -566,12 +568,12 @@ function validate(){
   if (!bad) $('#sanityOk').checked = false;
   const f = rule(v.financier);
   $('#ruleHint').textContent = ruleText(f);
-  $('#payPreview').textContent = v.pending_disbursement && !v.account_no ? '⏳ 待放款，拿到 disbursement 后再填户口号码和首期日 · Pending disbursement' : v.financier ? payTo(v.financier, v.account_no, v.plate, v.jompay_ref2) : '';
+  $('#payPreview').textContent = v.pending_disbursement && !(v.financier==='CARSOME'?v.jompay_ref2:v.account_no) ? (v.financier==='CARSOME' ? '⏳ 待放款，放款后再填 Ref-2（agreement no.）和首期日 · Pending disbursement — fill Ref-2 and first payment date after disbursement' : '⏳ 待放款，放款后再填户口号码和首期日 · Pending disbursement — fill account no and first payment date after disbursement') : v.financier ? payTo(v.financier, v.account_no, v.plate, v.jompay_ref2) : '';
   $('#f_account_no').readOnly = !!(f?.fixed_account && v.financier !== 'CARSOME');
   if (f?.fixed_account && v.financier !== 'CARSOME') { $('#f_account_no').value = f.fixed_account; v.account_no = f.fixed_account; $('#e_account_no').textContent='固定户口，不能改 Fixed account'; $('#w_account_no').classList.remove('err'); }
   $('#w_jompay_ref2').style.display = v.financier === 'CARSOME' ? '' : 'none';
   $('#w_account_no').style.display = v.financier === 'CARSOME' ? 'none' : '';
-  if (v.financier === 'CARSOME') { v.account_no = '82008'; $('#e_account_no').textContent=''; $('#w_account_no').classList.remove('err'); if (!v.jompay_ref2) v.check_note_auto = 'CARSOME REF-2 (AGREEMENT NO) 还没拿到，要向 officer 问'; }
+  if (v.financier === 'CARSOME') { v.account_no = '82008'; $('#e_account_no').textContent=''; $('#w_account_no').classList.remove('err'); if (!v.jompay_ref2 && !v.pending_disbursement) v.check_note_auto = CARSOME_REF2_NOTE; }
   if (f?.needs_reference) v.pay_reference = v.plate;
   v.bank = f?.bank || null;
   return {ok, v};
@@ -680,10 +682,10 @@ async function patch(r, data, action,prefix='c_'){
 const patch_ = patch;
 function bookingCard(r){
   if (r.booking) return `<div class="card pendingNote" style="margin-top:10px"><h2>📌 已预订 Reserved · ${esc(r.booking.to||'')}</h2>
-    <div class="hint" style="margin:4px 0 8px">${esc(r.booking.partner||'DIRECT')} · ${esc(r.booking.phone||'')} · ${esc(fd(r.booking.date))}${r.booking.deposit?' · 订金 deposit <b>'+money(r.booking.deposit)+'</b>':''}${r.booking.note?' · '+esc(r.booking.note):''}${r.booking.by?'<br><span class="hint">'+esc(fd(String(r.booking.at||'').slice(0,10))+' '+r.booking.by)+'</span>':''}<br>放款后补齐贷款资料，租出表单会自动带入这笔预订。 After disbursement, completing the loan data pre-fills the rent-out form from this booking.</div>
+    <div class="hint" style="margin:4px 0 8px">${esc(r.booking.partner||'DIRECT')} · ${esc(r.booking.phone||'')} · ${esc(fd(r.booking.date))}${r.booking.deposit?' · 订金 deposit <b>'+money(r.booking.deposit)+'</b>':''}${r.booking.note?' · '+esc(r.booking.note):''}${r.booking.by?'<br><span class="hint">'+esc(fd(String(r.booking.at||'').slice(0,10))+' '+r.booking.by)+'</span>':''}<br>放款后补齐贷款资料，租出表单会自动带入这笔预订。<br>After disbursement, completing the loan data pre-fills the rent-out form from this booking.</div>
     <button class="btn danger" id="btnCancelBooking">取消预订 Cancel booking</button></div>`;
-  return `<div class="card" style="margin-top:10px"><h2>📌 记录预订 Pre-booking</h2>
-    <p class="hint" style="margin:0 0 8px">租客或 agent 已下订、付了订金，先记下来免得重复订车。这不是交接，车还没交出去。 Renter / agent reserved this car with a deposit. Not a handover — the car stays with us.</p>
+  return `<div class="card" style="margin-top:10px"><h2>📌 记录预订 Record pre-booking</h2>
+    <p class="hint" style="margin:0 0 8px">租客或 agent 已下订、付了订金，先记下来免得重复订车。这不是交接，车还没交出去。<br>Renter or agent reserved this car with a deposit; record it so nobody books it twice. Not a handover — the car stays with us.</p>
     <div class="row">
       <div class="field"><label>来源 Source *</label><select id="b_partner"><option value="">—</option><option value="DIRECT">直接租客 Direct</option>${allPartners().map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
       <div class="field" style="flex:2"><label>订车人 Booked by *</label><input id="b_to" placeholder="租客名字 Renter name"></div>
@@ -696,22 +698,22 @@ function bookingCard(r){
   </div>`;
 }
 async function saveBooking(r){
-  if (!r.pending || r.booking || r.rented || r.status === 'CLOSED') throw Error('当前车辆不能新增预订 Booking unavailable');
+  if (r.booking || r.rented || r.status === 'CLOSED') throw Error('当前车辆不能新增预订 Booking unavailable');
   const src = $('#b_partner').value; if (!src) { toast('请选来源 Source'); return; }
   const to = $('#b_to').value.trim().toUpperCase(), phone = $('#b_phone').value.trim(), d = $('#b_date').value, dep = Number($('#b_deposit').value), note = UP($('#b_note').value.trim());
   if (!to) { toast('请填订车人 Booked by'); return; }
   if (!phone) { toast('请填电话 Phone'); return; }
   if (!d) { toast('请选日期 Date'); return; }
-  if (!Number.isFinite(dep) || !(dep > 0)) { toast('请填订金 Deposit'); return; }
+  if (!Number.isFinite(dep) || !(dep > 0)) { toast('请填订金 Enter deposit amount'); return; }
   const b = { to, phone, partner: src === 'DIRECT' ? '' : src, date: d, deposit: dep, note, by: me.name || me.id || '?', at: new Date().toISOString() };
   if (!await patch(r, { booking: b }, `预订 ${to}${b.partner?' ['+b.partner+']':''} 订金 RM${dep}`, 'b_')) return;
-  toast(`${r.plate} 已记录预订 ${to}`);
+  toast(`${r.plate} 已记录预订 Booked · ${to}`);
 }
 async function cancelBooking(r){
   const b = r.booking; if (!b) return;
   const hist = [...(Array.isArray(r.booking_history) ? r.booking_history : []), { ...b, status: 'CANCELLED', cancelled_by: me.name || me.id || '?', cancelled_at: new Date().toISOString() }];
   if (!await patch(r, { booking: null, booking_history: hist }, `取消预订 ${b.to}${b.deposit?'（订金 RM'+b.deposit+'）':''}`, 'b_')) return;
-  toast(`${r.plate} 预订已取消`);
+  toast(`${r.plate} 预订已取消 Booking cancelled`);
 }
 async function rentOut(r){
   if (r.pending) { toast('待放款的车不能租出 Pending disbursement — cannot rent out'); return; }
@@ -922,7 +924,7 @@ async function openDetail(id, refresh){
   const pays = r.payments;
   const next = r.paid_count + 1;
   const checkChip = r.check ? `<div class="card" style="border-color:var(--warn);background:var(--warn-bg);color:var(--warn);margin-top:8px"><b>⚠ 待核实 To confirm：</b>${esc(r.check_note)}</div>` : '';
-  const rentalChip = r.status==='CLOSED' ? `<span class="chip s-CLOSED">已结束 ${esc(r.car_status)}</span>` : r.rented ? `<span class="chip s-OK">已租出 Rented · ${esc(r.holder)}</span>` : r.booking ? `<span class="chip s-PENDING">已预订 Reserved · ${esc(r.booking.to||'')}</span>` : r.pending ? `<span class="chip s-PENDING">在库 · Pre-booking</span>` : `<span class="chip s-UPCOMING">在库 In stock</span>`;
+  const rentalChip = r.status==='CLOSED' ? `<span class="chip s-CLOSED">已结束 ${esc(r.car_status)}</span>` : r.rented ? `<span class="chip s-OK">已租出 Rented · ${esc(r.holder)}</span>` : r.booking ? `<span class="chip s-PENDING">已预订 Reserved · ${esc(r.booking.to||'')}</span>` : r.pending ? `<span class="chip s-PENDING">在库 In stock · Pre-booking</span>` : `<span class="chip s-UPCOMING">在库 In stock</span>`;
   $('#panel').innerHTML = `<h2>${esc(r.plate)} ${rentalChip}${r.pending?'':' <span class="chip s-'+esc(r.status)+'">'+STATUS_CN[r.status]+'</span>'}<button class="x" onclick="closeDrawer()">×</button></h2>
   <div class="hint">${esc([r.brand,r.model,r.year].filter(Boolean).join(' '))} · ${esc(r.owner_name||'')} ${esc(r.owner_phone||'')} · Agent ${esc(r.agent||'—')}${r.branch?' · (旧 branch: '+esc(r.branch)+')':''}</div>
   ${checkChip}
@@ -949,7 +951,7 @@ async function openDetail(id, refresh){
   </div>
   ${canEdit() && r.status!=='CLOSED' && r.pending && !r.rented ? `
   <div class="card pendingNote" style="margin-top:10px"><h2>⏳ 待放款 Pending disbursement</h2>
-    <p class="hint" style="margin:4px 0 8px">贷款还没放款，户口号码和首期日未知，所以还不能交车给租客。可以先接 pre-booking。Admin 拿到 disbursement 后在「修改贷款资料」填户口号码、首期日，并取消勾选「贷款还没放款」，才能记录租出。<br>Loan not disbursed yet — account no &amp; first payment date unknown, so the car cannot be handed over. Pre-booking only. Admin: fill in the account no and first payment date, untick "not disbursed", then rent out.</p>
+    <p class="hint" style="margin:4px 0 8px">贷款还没放款，户口号码和首期日未知，还不能交车给租客，可先接 pre-booking。放款后 Admin 在「修改贷款资料」填户口号码、首期日并取消勾选，才能记录租出。<br>Loan not yet disbursed — account no and first payment date unknown, so the car cannot be handed over; pre-booking only. After disbursement, Admin fills them in under "Edit loan data" and unticks the box to enable rent-out.</p>
     <button class="btn primary" id="btnPendingEdit">补齐贷款资料 Complete loan data</button>
   </div>
   ${bookingCard(r)}` : ''}
@@ -961,23 +963,23 @@ async function openDetail(id, refresh){
     <button class="btn primary" id="btnReturn" style="margin-top:8px">记录拉回 Save return</button>
   </div>` : `
   ${r.booking ? `<div class="card pendingNote" style="margin-top:10px"><h2>📌 已预订 Reserved · ${esc(r.booking.to||'')}</h2>
-    <div class="hint" style="margin:4px 0 8px">${esc(r.booking.partner||'DIRECT')} · ${esc(r.booking.phone||'')} · ${esc(fd(r.booking.date))}${r.booking.deposit?' · 订金 deposit <b>'+money(r.booking.deposit)+'</b>':''}${r.booking.note?' · '+esc(r.booking.note):''}<br>放款已完成，下面「租出」已带入预订资料，确认交车日期和实际 upfront 后保存，预订就自动转成租出。 Loan disbursed — the rent-out form below is pre-filled from this booking; confirm the handover date and upfront to convert it.</div>
-    <button class="btn danger" id="btnCancelBooking">取消预订 Cancel booking</button></div>` : ''}
+    <div class="hint" style="margin:4px 0 8px">${esc(r.booking.partner||'DIRECT')} · ${esc(r.booking.phone||'')} · ${esc(fd(r.booking.date))}${r.booking.deposit?' · 订金 deposit <b>'+money(r.booking.deposit)+'</b>':''}${r.booking.note?' · '+esc(r.booking.note):''}<br>放款已完成，下面「租出」已带入预订资料，确认交车日期和实际 upfront 后保存，预订自动转成租出。<br>Loan disbursed — the rent-out form below is pre-filled from this booking; confirm the handover date and upfront to convert it.</div>
+    <button class="btn danger" id="btnCancelBooking">取消预订 Cancel booking</button></div>` : bookingCard(r)}
   <div class="card" style="margin-top:10px"><h2>租出 Rent out</h2>
     <div class="row">
       <div class="field"><label>来源 Source *</label><select id="h_partner"><option value="">—</option><option value="DIRECT" ${r.booking&&!r.booking.partner?'selected':''}>直接租客 Direct</option>${allPartners().map(p=>`<option ${r.booking&&r.booking.partner===p?'selected':''}>${esc(p)}</option>`).join('')}</select></div>
       <div class="field" style="flex:2"><label>租给谁 To whom *</label><input id="h_to" placeholder="租客名字 Renter name" value="${esc(r.booking?.to||'')}"></div>
       <div class="field"><label>电话 Phone *</label><input id="h_phone" type="tel" inputmode="tel" placeholder="01x-xxxxxxx" value="${esc(r.booking?.phone||'')}"></div>
       <div class="field"><label>日期 Date *</label><input id="h_date" type="date" value="${today()}"></div>
-      <div class="field"><label>实际收到 Actual upfront RM${r.booking?.deposit?' <span class="hint">（含订金 incl. deposit '+money(r.booking.deposit)+'）</span>':''}</label><input id="h_rent" type="number" inputmode="decimal" value="${r.booking ? Math.max(Number(r.target_price)||0, Number(r.booking.deposit)||0) : (r.target_price ?? '')}"></div>
+      <div class="field"><label>实际收到 Actual upfront RM${r.booking?.deposit?' <span class="hint">· 含订金 incl. deposit '+money(r.booking.deposit)+'</span>':''}</label><input id="h_rent" type="number" inputmode="decimal" value="${r.booking ? Math.max(Number(r.target_price)||0, Number(r.booking.deposit)||0) : (r.target_price ?? '')}"></div>
       <div class="field" style="flex:2"><label>备注 Note</label><input id="h_note" value="${esc(r.booking?.note||'')}"></div>
     </div>
     <button class="btn primary" id="btnRentOut" style="margin-top:8px">记录租出 Save rent-out</button>
   </div>`) : ''}
 
   <h2 style="margin-top:18px">贷款 Loan <span class="hint" style="font-weight:400">· admin 负责</span></h2>
-  <div class="payto"><span class="hint">付款去处 Pay to · ${esc(finName(r.financier))}</span>${r.pending&&!r.account_no?'<b style="font-size:14px">⏳ 待放款，还没有户口号码 Pending disbursement — no account yet</b>':'<b class="mono">'+esc(payTo(r.financier, r.account_no, r.pay_reference||r.plate, r.jompay_ref2))+'</b>'}</div>
-  ${(() => { if (r.pending) return `<p class="hint" style="margin:6px 0 12px">放款后才会有 WhatsApp 付款资料。 WhatsApp payment details become available after disbursement.</p>`; const grp = sameOwner(r); return `
+  <div class="payto"><span class="hint">付款去处 Pay to · ${esc(finName(r.financier))}</span>${r.pending&&!(r.financier==='CARSOME'?r.jompay_ref2:r.account_no)?'<b style="font-size:14px">⏳ 待放款，'+(r.financier==='CARSOME'?'Ref-2 待确认 Pending disbursement — JomPAY Ref-2 (agreement no.) TBC':'还没有户口号码 Pending disbursement — account no TBC')+'</b>':'<b class="mono">'+esc(payTo(r.financier, r.account_no, r.pay_reference||r.plate, r.jompay_ref2))+'</b>'}</div>
+  ${(() => { if (r.pending) return `<p class="hint" style="margin:6px 0 12px">放款后才有 WhatsApp 付款资料。 WhatsApp payment details available after disbursement.</p>`; const grp = sameOwner(r); return `
   <div class="row" style="margin:6px 0 12px">
     <button class="btn primary" onclick="copyWA(['${esc(id)}'],'owner')">📋 WhatsApp 这台车 / this car</button>
     ${grp.length > 1 ? `<button class="btn" id="btnOwnerWA" data-ids="${esc(grp.map(x=>x.id).join(','))}">📋 车主全部 ${grp.length} 台 / all owner's cars</button>` : ''}
@@ -991,7 +993,7 @@ async function openDetail(id, refresh){
     <div>月供 Monthly</div><div><b>${money(r.monthly)} × ${r.tenure}</b></div>
     <div>首期日 First pmt</div><div>${fd(r.first_payment_date)}${r.due_day?' · 每月 every '+esc(r.due_day):''}</div>
     <div>已付 Paid</div><div>${r.paid_count} 期${r.paid_count_excel?`（${r.paid_count_excel} 系统外 / before system）`:''} <span class="hint">· 逾期数字不对？按下面「修改贷款资料」改系统外已付期数</span></div>
-    <div>下期 Next due</div><div>${r.status==='CLOSED'?'—':r.next_due==null?(r.pending?'⏳ 待放款，首期日未定 Pending disbursement':'—'):fd(r.next_due)+' （'+(r.days_left<0?'逾期 overdue '+(-r.days_left)+' 天 days':'in '+r.days_left+' days')+'）'}</div>
+    <div>下期 Next due</div><div>${r.status==='CLOSED'?'—':r.next_due==null?(r.pending?'⏳ 待放款，首期日未定 Pending disbursement — first payment date TBC':'—'):fd(r.next_due)+' （'+(r.days_left<0?'逾期 overdue '+(-r.days_left)+' 天 days':'in '+r.days_left+' days')+'）'}</div>
     ${r.od_amount_est>0?`<div>逾期金额 Est. overdue</div><div style="color:var(--fail)"><b>${money(r.od_amount_est)}</b></div>`:''}
     <div>交车日 Delivered</div><div>${fd(r.deliver_date)}</div>
     ${r.payments_excel?`<div>旧 Excel 记录</div><div class="hint">${esc(r.payments_excel)}</div>`:''}
@@ -1069,7 +1071,7 @@ $('#btnStock').onclick = () => {
   if (!list.length) { toast('没有在库的车 No cars in stock in this filter'); return; }
   const text = stockMsg(list);
   const show = () => { resetPanel('stock');$('#panel').innerHTML = `<h2>库存清单 Stock list · ${list.length} 台<button class="x" onclick="closeDrawer()">×</button></h2>
-    <p class="hint">只有车款和 target 租金，没有车主 / 贷款资料，可以直接发给租车 agent。待放款的车写成 Pre-booking，已预订的写 RESERVED，不提放款、不写订车人。 Model & target rent only — no owner, loan or booking-party data — safe to send to rental agents. Pending cars appear as Pre-booking, booked cars as RESERVED.</p>
+    <p class="hint">只有车款和 target 租金，没有车主、贷款、订车人资料，可以直接发给租车 agent。分 READY / PRE-BOOKING / RESERVED 三段，不提放款。<br>Model and target rent only — no owner, loan or booking data — safe to send to rental agents. Grouped as READY / PRE-BOOKING / RESERVED; disbursement is never mentioned.</p>
     <textarea id="stockText" style="width:100%;min-height:50vh;font:13px/1.5 inherit" readonly>${esc(text)}</textarea>
     <button class="btn primary" style="margin-top:8px" onclick="navigator.clipboard.writeText($('#stockText').value).then(()=>toast('已复制 Copied'),()=>{const t=$('#stockText');t.focus();t.select();})">📋 复制 Copy</button>`;
     $('#drawer').classList.add('open'); };

@@ -31,6 +31,57 @@ async function seed(p,patch,extra=[]){await p.evaluate(async({patch,extra})=>rev
 try{
  await mkdir('test-results',{recursive:true});
  for(const width of [1440,390]){
+  await scenario('READY car reservation, cancellation and conversion',width,async p=>{
+   await p.clock.install();await seed(p,{pending_disbursement:false,target_price:500});
+   await expect(p.locator('#btnBook')).toBeVisible();await expect(p.locator('#btnRentOut')).toBeVisible();
+   const fill=async()=>{await p.locator('#b_partner').selectOption('DIRECT');await p.locator('#b_to').fill('READY BOOKER');await p.locator('#b_phone').fill('0199999999');await p.locator('#b_note').fill('READY NOTE');};
+   await fill();await p.locator('#btnBook').click();await expect(p.locator('#toast')).toContainText('请填订金');
+   await p.locator('#b_deposit').fill('300');
+   await p.clock.runFor(16000);await expect(p.locator('#b_to')).toHaveValue('READY BOOKER');
+   await p.evaluate(()=>rentalFixture.conflict());await p.locator('#btnBook').click();await expect(p.locator('#toast')).toContainText('Record changed');
+   await expect(p.locator('#b_deposit')).toHaveValue('300');assert(!await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data.booking));
+   await p.evaluate(()=>rentalFixture.refresh());await p.evaluate(()=>{closeDrawer();closeDrawer();});await p.locator('tr[data-id="DEMO1"] b').first().click();
+   await fill();await p.locator('#b_deposit').fill('300');await p.locator('#btnBook').click();
+   await expect(p.locator('#btnCancelBooking')).toBeVisible();await expect(p.locator('#btnBook')).toHaveCount(0);
+   await expect(p.locator('#rows')).toContainText('Reserved');await expect(p.locator('#h_to')).toHaveValue('READY BOOKER');await expect(p.locator('#h_rent')).toHaveValue('500');
+   await p.evaluate(()=>closeDrawer());await p.locator('#btnStock').click();
+   const stock=await p.locator('#stockText').inputValue();assert.match(stock,/RESERVED — 1 cars/);assert(!stock.includes('READY BOOKER'));assert(!stock.includes('0199999999'));
+   await p.evaluate(()=>closeDrawer());await p.locator('tr[data-id="DEMO1"] b').first().click();
+   await p.locator('#btnCancelBooking').click();await p.locator('#btnCancelBooking').click();await expect(p.locator('#btnBook')).toBeVisible();
+   assert.equal(await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data.booking_history[0].status),'CANCELLED');
+   await fill();await p.locator('#b_deposit').fill('300');await p.locator('#btnBook').click();await expect(p.locator('#h_to')).toHaveValue('READY BOOKER');
+   await p.locator('#h_rent').fill('299');await p.locator('#btnRentOut').click();await expect(p.locator('#toast')).toContainText('必须包含已收订金');
+   await p.locator('#h_rent').fill('500');await p.locator('#btnRentOut').click();await expect(p.locator('#btnReturn')).toBeVisible();await expect(p.locator('#btnBook')).toHaveCount(0);
+   const data=await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data);assert.equal(data.booking,null);assert.equal(data.handovers.at(-1).deposit,300);assert.equal(data.actual_rent,500);assert.equal(data.booking_history.at(-1).status,'CONVERTED');
+  });
+  await scenario('New pending CARSOME car has no premature Ref-2 warning',width,async p=>{
+   await p.locator('#btnAdd').click();
+   for(const [field,value] of Object.entries({plate:'CARSOMENEW',brand:'DEMO',model:'TEST',year:'2024',owner_name:'SYNTHETIC OWNER',owner_phone:'0100000000',loan_amount:'50000',monthly:'850',tenure:'84'}))await p.locator('#f_'+field).fill(value);
+   await p.locator('#f_agent').selectOption('DEMO AGENT');await p.locator('#f_financier').selectOption('CARSOME');await p.locator('#f_pending_disbursement').check();
+   await expect(p.locator('#payPreview')).toContainText('fill Ref-2');await p.locator('#btnSave').click();await expect(p.locator('#toast')).toContainText('已新增 Added CARSOMENEW');
+   const data=await p.evaluate(()=>rentalFixture.snapshot().contracts.find(c=>c.id==='CARSOMENEW').data);assert.equal(data.pending_disbursement,true);assert.equal(data.account_no,'82008');assert(!data.check_note);
+   await expect(p.locator('tr[data-id="CARSOMENEW"]')).not.toContainText('待核实');
+  });
+  await scenario('CARSOME pending reminder clears and returns only after disbursement',width,async p=>{
+   const note='CARSOME REF-2 (AGREEMENT NO) 还没拿到，要向 officer 问';
+   await seed(p,{financier:'CARSOME',account_no:'82008',jompay_ref2:null,pending_disbursement:true,first_payment_date:null,check_note:note});
+   await expect(p.locator('.payto')).toContainText('Ref-2 待确认');await expect(p.locator('#btnPay')).toHaveCount(0);
+   await p.locator('#btnEdit').click();await expect(p.locator('#payPreview')).toContainText('fill Ref-2');await p.locator('#btnSave').click();
+   await expect(p.locator('#toast')).toContainText('已保存');await expect(p.locator('#panel')).not.toContainText('⚠ 待核实 To confirm：');
+   assert.equal(await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data.check_note),'');
+   await p.locator('#btnEdit').click();await p.locator('#f_pending_disbursement').uncheck();await p.locator('#f_first_payment_date').fill('2026-12-01');await p.locator('#btnSave').click();
+   await expect(p.locator('#panel')).toContainText('⚠ 待核实 To confirm：');assert.equal(await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data.check_note),note);
+   await p.locator('#btnEdit').click();await p.locator('#f_jompay_ref2').fill('12345678');await p.locator('#btnSave').click();
+   await expect(p.locator('#toast')).toContainText('已保存');await expect(p.locator('#panel')).not.toContainText('⚠ 待核实 To confirm：');assert.equal(await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data.check_note),'');
+  });
+  await scenario('CARSOME manual note survives pending save and plate correction',width,async p=>{
+   const note='CARSOME REF-2 (AGREEMENT NO) 还没拿到，要向 officer 问; ALSO VERIFY OWNER';
+   await seed(p,{financier:'CARSOME',account_no:'82008',pending_disbursement:true,check_note:note});
+   await p.locator('#btnEdit').click();await p.locator('#btnSave').click();await expect(p.locator('#toast')).toContainText('已保存');
+   assert.equal(await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data.check_note),note);
+   await p.locator('#btnEdit').click();await p.locator('#f_jompay_ref2').fill('12345678');await p.locator('#f_plate').fill('CARSOME2');await p.locator('#btnSave').click();
+   await expect(p.locator('#rows')).toContainText('CARSOME2');assert.equal(await p.evaluate(()=>rentalFixture.snapshot().contracts.find(c=>c.id==='CARSOME2').data.check_note),note);
+  });
   await scenario('Closed contract preserves deposit through edits and reopening',width,async p=>{
    await seed(p,{pending_disbursement:true,booking});
    await p.locator('#c_reason').selectOption('OWNER TAKE BACK');await p.locator('#btnClose').click();await p.locator('#btnClose').click();

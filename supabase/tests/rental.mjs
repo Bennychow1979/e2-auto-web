@@ -24,6 +24,7 @@ await db.exec(await readFile(new URL('../migrations/20261116033047_rental_profil
 await db.exec(await readFile(new URL('../migrations/20261120151522_rental_move_plate.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261121063232_rental_pending_booking_guards.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261123131607_rental_payment_void_counts.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../migrations/20261204135911_rental_ready_booking.sql',import.meta.url),'utf8'));
 await db.query('insert into staff_profiles values($1,$2),($3,$4)',[ids.admin,'  Demo Admin  ',ids.office_admin,'   ']);
 const as=async role=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[ids[role]||'']);await db.exec('set role '+(role==='anon'?'anon':'authenticated'));};
 const q=async(sql,args=[])=> (await db.query(sql,args)).rows;
@@ -201,6 +202,35 @@ await rejectUnchanged(()=>save('contracts','PENDING2',{handovers:[{...out,rent:2
 await save('contracts','PENDING2',{payments:[{seq:1,amount:500}]},3,true);
 await rejectUnchanged(()=>save('contracts','PENDING2',{pending_disbursement:true},4,true),/disbursed/);
 assert.equal((await row('PENDING2')).data.actual_rent,300);
+// READY reservations work through both real RPCs, including legacy rows without the flag.
+const readyData={...pendingData,pending_disbursement:false,account_no:'12345678',first_payment_date:'2026-12-01'};
+await save('contracts','READYBOOK',{...readyData,plate:'READYBOOK'},0);
+await save('contracts','READYBOOK',{booking},1,true);
+await rejectUnchanged(()=>save('contracts','READYBOOK',{booking},1,true),/Record changed/);
+await rejectUnchanged(()=>save('contracts','READYBOOK',{booking:{...booking,to:'SECOND BOOKER'}},2,true),/Archive/);
+await save('contracts','READYBOOK',{booking:null,booking_history:[cancelled]},2,true);
+await save('contracts','READYBOOK',{booking},3,true);
+await rejectUnchanged(()=>save('contracts','READYBOOK',{...conversion,handovers:[{...out,rent:299}],actual_rent:299},4,true),/upfront/);
+await save('contracts','READYBOOK',conversion,4,true);
+assert.equal((await row('READYBOOK')).data.actual_rent,300);
+assert.equal((await row('READYBOOK')).data.booking_history.at(-1).status,'CONVERTED');
+const legacyReady={...readyData,plate:'READYMOVE'};delete legacyReady.pending_disbursement;
+await save('contracts','READYMOVE',legacyReady,0);
+await rejectUnchanged(()=>move('READYMOVE','READYMOVED','READYMOVED',1,{booking:{...booking,deposit:0}}),/deposit/);
+const bookedMove=(await move('READYMOVE','READYMOVED','READYMOVED',1,{booking}))[0].result;
+assert.deepEqual(bookedMove.record.data.booking,booking);
+for(const [i,patch] of [
+ ...['RETURNED','OWNER TAKE BACK','REDEEM','AUCTIONED','LOST'].map(car_status=>({car_status})),
+ {handovers:[{type:'OUT',to:'CURRENT RENTER'}]},
+ {handovers:[{to:'LEGACY RENTER',note:'Hired'}]}
+].entries()){
+ const id='UNAVAILABLE'+i;
+ await save('contracts',id,{...readyData,plate:id,...patch},0);
+ await rejectUnchanged(()=>save('contracts',id,{booking},1,true),/active in-stock|rent-out/);
+ await rejectUnchanged(()=>move(id,id+'X',id+'X',1,{booking}),/active in-stock|rent-out/);
+}
+await save('contracts','RETURNREADY',{...readyData,plate:'RETURNREADY',handovers:[{type:'OUT',to:'OLD RENTER'},{to:'RETURN TO STOCK'}],booking},0);
+assert.deepEqual((await row('RETURNREADY')).data.booking,booking);
 // Internal helper is not a callable API or a new privilege escalation path.
 const helper=(await q("select prosecdef,proconfig,has_function_privilege('anon',oid,'EXECUTE') anon,has_function_privilege('authenticated',oid,'EXECUTE') staff from pg_proc where oid='public.rental_validate_booking(jsonb,jsonb)'::regprocedure"))[0];
 assert.equal(helper.prosecdef,false);assert.equal(helper.anon,false);assert.equal(helper.staff,false);assert(helper.proconfig.includes('search_path=""'));
