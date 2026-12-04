@@ -1,5 +1,33 @@
 # Rental instalment tracker
 
+## READY reservations and CARSOME reminders (2026-12-04)
+
+Active in-stock cars can now take a reservation whether their loan is pending
+or already disbursed. A positive deposit is required; cancellation preserves
+the original booking in history, and rent-out prefills the booking details and
+requires total upfront to include the deposit. Rented and closed cars cannot
+take a new booking. Agent stock messages place booked cars under RESERVED
+without exposing booking-party details.
+
+Apply `20261204105312_rental_ready_booking.sql` before deploying the frontend.
+The supplied frontend-only amendment would otherwise fail against the existing
+pending-only database guard. This migration replaces only the internal
+`rental_validate_booking` helper; both existing save/move RPCs retain their
+permissions, revision checks, locks, history and audit behavior. Legacy handovers
+without `type` use the same in/out classification as the frontend. No table,
+RLS, login or public RPC signature changes are required.
+
+CARSOME cars without Ref-2 no longer gain an automatic To confirm reminder
+while marked pending. Saving loan details clears an existing exact generated
+reminder when pending or when Ref-2 is supplied. Staff-written or appended
+notes are retained, including on plate correction. Once disbursed, a missing
+Ref-2 generates the reminder again if no other check note exists. Existing
+records are not bulk-rewritten; old reminders clear on their next loan save.
+
+Validation uses the actual save/move RPCs in PGlite plus synthetic desktop and
+mobile browser scenarios for READY reservation/cancel/convert, conflicts,
+stock-list privacy, new pending CARSOME cars and reminder transitions.
+
 The private staff module is served at `/rental.html`. It is linked from the
 Staff menus for authorized users and contains no embedded customer or contract data. The CSV supplied
 by the owner is imported directly into Supabase and must never be committed,
