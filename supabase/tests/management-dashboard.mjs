@@ -33,6 +33,26 @@ test('literal dates only; impossible, formula, untyped serial, US and future dat
   assert.equal(stockDate({formula:'TODAY()',result:46000}),null);assert.equal(stockDate(46000),null);
   assert.equal(stockDate('29/02/2024'),'2024-02-29');assert.equal(stockDate(new Date('2026-09-03T00:00:00Z')),'2026-09-03');
 });
+test('December excludes the previous-month SALES footer without requiring CLOSING',()=>{
+  const w=workbook(),s=w.getWorksheet('NOV');s.name='DEC';
+  s.getRow(15).getCell(1).value='NOV 2026 SALES';
+  s.getRow(16).getCell(1).value='TEST101'; // Repeated historical car is outside this month's sections.
+  const r=fleetSummary(w,new Date('2026-12-04T03:00:00Z'));
+  assert.equal(r.stock,6);assert.equal(r.pending,1);assert.equal(r.delivered,1);
+});
+test('sales footer must identify an earlier month and follow deliveries',()=>{
+  for(const label of ['NOV 2026 SALES','DEC 2026 SALES CLOSING','UNKNOWN 2026 SALES']){
+    const w=workbook();w.getWorksheet('NOV').getRow(15).getCell(1).value=label;
+    assert.throws(()=>fleetSummary(w,now),/sales summary/);
+  }
+  const w=workbook();w.getWorksheet('NOV').getRow(3).getCell(1).value='OCT 2026 SALES';
+  assert.throws(()=>fleetSummary(w,now),/sales summary/);
+});
+test('January permits a December footer from the previous year',()=>{
+  const w=workbook(),s=w.getWorksheet('NOV');s.name='JAN 2027';
+  s.getRow(2).getCell(2).value='01/01/2027';s.getRow(15).getCell(1).value='DEC 2026 SALES';
+  assert.equal(fleetSummary(w,new Date('2027-01-03T00:00:00Z')).delivered,1);
+});
 test('duplicate aliases, missing month and unknown section block totals',()=>{
   const w=workbook();w.getWorksheet('NOV').getRow(2).getCell(1).value='OLD108';
   assert.throws(()=>fleetSummary(w,now),/Duplicate registration/);
