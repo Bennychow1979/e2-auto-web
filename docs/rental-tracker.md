@@ -9,7 +9,7 @@ requires total upfront to include the deposit. Rented and closed cars cannot
 take a new booking. Agent stock messages place booked cars under RESERVED
 without exposing booking-party details.
 
-Apply `20261204105312_rental_ready_booking.sql` before deploying the frontend.
+Apply `20261204135911_rental_ready_booking.sql` before deploying the frontend.
 The supplied frontend-only amendment would otherwise fail against the existing
 pending-only database guard. This migration replaces only the internal
 `rental_validate_booking` helper; both existing save/move RPCs retain their

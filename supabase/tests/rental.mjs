@@ -24,7 +24,7 @@ await db.exec(await readFile(new URL('../migrations/20261116033047_rental_profil
 await db.exec(await readFile(new URL('../migrations/20261120151522_rental_move_plate.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261121063232_rental_pending_booking_guards.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261123131607_rental_payment_void_counts.sql',import.meta.url),'utf8'));
-await db.exec(await readFile(new URL('../migrations/20261204105312_rental_ready_booking.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../migrations/20261204135911_rental_ready_booking.sql',import.meta.url),'utf8'));
 await db.query('insert into staff_profiles values($1,$2),($3,$4)',[ids.admin,'  Demo Admin  ',ids.office_admin,'   ']);
 const as=async role=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[ids[role]||'']);await db.exec('set role '+(role==='anon'?'anon':'authenticated'));};
 const q=async(sql,args=[])=> (await db.query(sql,args)).rows;
