@@ -1,6 +1,7 @@
 import {selectSheet,plateAliases} from '../e2-vehicle-import/plan.mjs';
 
 const DAY=86400000;
+const salesMonths=[['JAN','JANUARY'],['FEB','FEBRUARY'],['MAR','MARCH'],['APR','APRIL'],['MAY'],['JUN','JUNE'],['JUL','JULY'],['AUG','AUGUST'],['SEP','SEPT','SEPTEMBER'],['OCT','OKT','OCTOBER'],['NOV','NOVEMBER'],['DEC','DECEMBER']];
 export function malaysiaDate(now=new Date()) {
   return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
 }
@@ -52,7 +53,14 @@ export function fleetSummary(workbook,now=new Date()) {
     }
     // The workbook appends an older month's closing calculation below deliveries.
     // It is not part of the current month's fleet, even when plates repeat there.
-    if(/\bSALES CLOSING$/.test(p)){if(section!=='delivered')throw Error('Unexpected MASTERLIST section order.');break}
+    const closing=/^([A-Z]+)\s+(\d{4})\s+SALES(?:\s+CLOSING)?$/.exec(p);
+    if(closing){
+      const closingMonth=salesMonths.findIndex(names=>names.includes(closing[1]))+1;
+      const closingPeriod=Number(closing[2])*12+closingMonth;
+      const currentPeriod=Number(month.slice(0,4))*12+Number(month.slice(5));
+      if(section!=='delivered'||!closingMonth||closingPeriod>=currentPeriod)throw Error('Unexpected MASTERLIST sales summary period or section.');
+      break;
+    }
     if(section==='plates')continue;
     const aliases=plateAliases(p);
     if(!aliases.length){if(p==='TOTAL'||p==='NO PLATE'||p==='NOPLATE')continue;throw Error('Unrecognised MASTERLIST section or registration.');}
