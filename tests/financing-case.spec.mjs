@@ -39,6 +39,76 @@ test.use({timezoneId: 'UTC', serviceWorkers: 'block'});
 
 const form = (page, action) => page.locator(`form[data-action="${action}"]`);
 
+test('case refresh: blocks stale assignment and repeated refresh until the new case arrives',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  const assign=form(page,'assign-admin');
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await assign.locator('[name="note"]').fill('Synthetic reassignment awaiting fresh case.');
+  await assign.locator('[name="access"]').check();
+  await page.evaluate(()=>window.__financeFixture.defer.push('load'));
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','true');
+  await expect(assign.locator('[name="office"]')).toBeDisabled();
+  await expect(assign.getByRole('button')).toBeDisabled();
+  await page.evaluate(()=>{
+    document.getElementById('financeRefresh').onclick();
+    document.querySelector('form[data-action="assign-admin"]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+  });
+  expect(await calls(page,'load')).toHaveLength(2);
+  expect(await calls(page,'assignAdmin')).toEqual([]);
+  await release(page,'load',2);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+  await expect(assign.locator('[name="office"]')).toBeEnabled();
+  await expect(assign.getByRole('button')).toBeDisabled();
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await expect(assign.getByRole('button')).toBeEnabled();
+});
+
+test('case refresh: failed reload clears old controls and retry restores interaction',async({page})=>{
+  await install(page);
+  await page.evaluate(()=>{const s=window.__financeFixture;s.defer.push('load');s.failures.load='Synthetic refresh access failure.';});
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','true');
+  await release(page,'load',2);
+  await expect(page.getByRole('heading',{name:'Case unavailable.',exact:true})).toBeVisible();
+  await expect(page.locator('#financeMain form')).toHaveCount(0);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+  await page.evaluate(()=>{const s=window.__financeFixture;delete s.failures.load;s.defer=[];});
+  await page.getByRole('button',{name:'Check again',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Synthetic test applicant',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Refresh case',exact:true})).toBeEnabled();
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+});
+
+test('case refresh: successful save stays locked through its reload and then unlocks new controls',async({page})=>{
+  await install(page);
+  const draft=await fillDraft(page,'portal');
+  await page.evaluate(()=>window.__financeFixture.defer.push('load'));
+  await draft.getByRole('button',{name:'Create application draft',exact:true}).click();
+  await expect.poll(async()=> (await calls(page,'load')).length).toBe(2);
+  await expect(draft.locator('[name="assignee"]')).toBeDisabled();
+  await draft.evaluate(node=>node.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(await calls(page,'saveApplication')).toHaveLength(1);
+  await release(page,'load',2);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+  await expect(page.getByRole('button',{name:'Refresh case',exact:true})).toBeEnabled();
+  await expect.poll(async()=> (await state(page)).applications.length).toBe(1);
+  await summary(page,'Add an institution application').click();
+  await expect(form(page,'save-application').filter({has:page.locator('button', {hasText:'Create application draft'})}).locator('[name="assignee"]')).toBeEnabled();
+});
+
+test('case refresh: signing out during a manual reload cannot restore old controls',async({page})=>{
+  await install(page);
+  await page.evaluate(()=>window.__financeFixture.defer.push('load'));
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','true');
+  await page.locator('#financeSignOut').click();
+  await expectPrivateUICleared(page);
+  await release(page,'load',2);
+  await expectPrivateUICleared(page);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+});
+
 async function duplicateStaffNames(page) {
   await page.evaluate(() => {
     const s=window.__financeFixture;
