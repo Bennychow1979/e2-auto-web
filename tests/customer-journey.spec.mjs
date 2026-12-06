@@ -2,7 +2,7 @@ import {test as base, expect} from '@playwright/test';
 import {initializeCustomerJourney, sdkMock, alice, bob, aliceLoan, bobLoan} from './fixtures/customer-journey.mjs';
 import {pdfBytes, pngBytes} from './fixtures/preview-fixtures.mjs';
 
-// Real pages and real data adapters; only the SDK and public-contact HTTP boundary
+// Real pages and real data adapters; only SDK, download and public-contact boundaries
 // are synthetic. Unexpected external requests are aborted and fail the test.
 const test=base.extend({
   fixture: async({context,baseURL},use)=>{
@@ -17,6 +17,23 @@ const test=base.extend({
       }
       if(url.href==='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/+esm')return route.fulfill({contentType:'text/javascript',body:sdkMock});
       if(url.origin==='https://synthetic-customer.supabase.co'&&url.pathname==='/rest/v1/staff_profiles')return route.fulfill({json:[]});
+      if(url.origin==='https://synthetic-customer.supabase.co'&&url.pathname==='/functions/v1/e2-document-download'){
+        const request=route.request(),headers={
+          'Access-Control-Allow-Origin':new URL(baseURL).origin,
+          'Access-Control-Allow-Headers':'authorization, apikey, content-type, cache-control',
+          'Access-Control-Allow-Methods':'POST',
+          'Cache-Control':'private, no-store, max-age=0',
+        };
+        if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+        expect(request.method()).toBe('POST');
+        const body=request.postDataJSON();expect(Object.keys(body).sort()).toEqual(['file_id','source']);
+        expect(request.headers().apikey).toBe('sb_publishable_synthetic');
+        const result=await request.frame().evaluate(input=>window.__customerFixture.download(input),{
+          ...body,authorization:request.headers().authorization,
+        });
+        if(result.error)return route.fulfill({status:403,headers,json:{error:result.error.message}});
+        return route.fulfill({status:200,headers,contentType:result.data.type,body:Buffer.from(result.data.bytes)});
+      }
       if(['http:','https:'].includes(url.protocol)){external.push(url.href);return route.abort('blockedbyclient');}
       return route.continue();
     });

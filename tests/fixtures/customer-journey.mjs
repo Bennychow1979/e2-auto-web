@@ -1,4 +1,4 @@
-// Synthetic SDK boundary only. Production UI and all customer data adapters run unchanged.
+// Synthetic SDK/download boundaries. Production UI and data adapters run unchanged.
 // Actual SQL/RLS is independently exercised by the PGlite suites, not this fixture.
 export const alice='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',bob='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 export const aliceLoan='11111111-1111-4111-8111-111111111111',bobLoan='22222222-2222-4222-8222-222222222222';
@@ -15,13 +15,20 @@ export function initializeCustomerJourney(options={}){
  if(options.phone){state.accounts[alice].phone='60123456789';state.accounts[alice].phone_confirmed_at='2026-01-01';state.accounts[alice].email_confirmed_at=null;}
  const listeners=new Map(),held=new Map((options.hold||[]).map(op=>[op,true])),pending=[];
  const save=()=>localStorage.setItem(key,JSON.stringify(state));save();
- const session=k=>state.accounts[state.sessions[k]]?{user:clone(state.accounts[state.sessions[k]])}:null;
+ const session=k=>state.accounts[state.sessions[k]]?{user:clone(state.accounts[state.sessions[k]]),access_token:'synthetic.'+state.sessions[k]+'.fixture'}:null;
  const notify=(k,event)=>{for(const callback of listeners.get(k)||[])callback(event,session(k));};
  window.addEventListener('storage',e=>{if(e.key!==key||!e.newValue)return;const old=state.sessions;state=JSON.parse(e.newValue);for(const k of [customerKey,staffKey])if(old[k]!==state.sessions[k])notify(k,state.sessions[k]?'SIGNED_IN':'SIGNED_OUT');});
  const record=(op,extra={})=>{state.calls.push({op,...extra});save();};
  async function action(op,fn){record(op);let data,error;try{const fail=state.failures[op];if(fail==='before'){delete state.failures[op];save();throw Error('Synthetic interrupted '+op);}data=await fn();if(fail==='after'){delete state.failures[op];save();throw Error('Synthetic lost response '+op);}}catch(e){error={message:e.message,code:e.code};}
   if(held.has(op))await new Promise(resolve=>pending.push({op,resolve}));return {data:clone(data),error:error||null};}
  const requireOwner=(a,id)=>{if(!id||!a||a.customer_id!==id)throw Error('Application unavailable for this customer.');return a;};
+ const download=({authorization,source,file_id})=>action('download',()=>{
+  const actor=state.sessions[customerKey];
+  if(!actor||authorization!=='Bearer '+session(customerKey)?.access_token||source!=='loan')throw Error('Synthetic download authorization required.');
+  const d=state.docs[file_id];requireOwner(state.apps[d?.application_id],actor);
+  if(d.state!=='ready'||d.removed_at||!state.blobs[d.path])throw Error('File unavailable');
+  return state.blobs[d.path];
+ });
  const revise=a=>{a.revision++;a.updated_at=stamp();save();return a;};
  function client(storageKey){const current=()=>state.sessions[storageKey];
   const auth={
@@ -52,10 +59,10 @@ export function initializeCustomerJourney(options={}){
    if(['e2_finish_document','e2_remove_document'].includes(name)){const d=state.docs[p.document_id];requireOwner(state.apps[d?.application_id],actor);if(name==='e2_finish_document'){if(!state.blobs[d.path])throw Error('Upload missing');d.state='ready';if(p.replaces&&state.docs[p.replaces])state.docs[p.replaces].removed_at=stamp();}else d.removed_at=stamp();save();return d;}
    throw Error('Unexpected synthetic RPC '+name);
   });}
-  const storage={from:()=>({upload:async(file,blob)=>{const data=[...new Uint8Array(await blob.arrayBuffer())];return action('upload',()=>{const doc=Object.values(state.docs).find(d=>d.path===file);requireOwner(state.apps[doc?.application_id],current());if(state.blobs[file])throw Error('Duplicate object');state.blobs[file]={bytes:data,type:blob.type};save();return {path:file};});},remove:files=>action('removeObject',()=>{for(const file of files){const d=Object.values(state.docs).find(d=>d.path===file);requireOwner(state.apps[d?.application_id],current());delete state.blobs[file];}save();return [];}),download:async file=>{const result=await action('download',()=>{const d=Object.values(state.docs).find(d=>d.path===file);requireOwner(state.apps[d?.application_id],current());if(d.removed_at||!state.blobs[file])throw Error('File unavailable');return state.blobs[file];});return result.error?result:{data:new Blob([new Uint8Array(result.data.bytes)],{type:result.data.type}),error:null};}})};
+  const storage={from:()=>({upload:async(file,blob)=>{const data=[...new Uint8Array(await blob.arrayBuffer())];return action('upload',()=>{const doc=Object.values(state.docs).find(d=>d.path===file);requireOwner(state.apps[doc?.application_id],current());if(state.blobs[file])throw Error('Duplicate object');state.blobs[file]={bytes:data,type:blob.type};save();return {path:file};});},remove:files=>action('removeObject',()=>{for(const file of files){const d=Object.values(state.docs).find(d=>d.path===file);requireOwner(state.apps[d?.application_id],current());delete state.blobs[file];}save();return [];}),download:async()=>{throw Error('Direct Storage downloads are forbidden; use the synthetic broker route.');}})};
   return {auth,from,rpc,storage};
  }
- window.__customerFixture={client,snapshot:()=>clone(state),hold:op=>held.set(op,true),release:op=>{held.delete(op);for(const p of pending.filter(x=>x.op===op))p.resolve();},fail:(op,when='before')=>{state.failures[op]=when;save();},switchUser:(id,event='SIGNED_IN',k=customerKey)=>{state.sessions[k]=id;save();notify(k,event);},confirm:email=>{const a=Object.values(state.accounts).find(x=>x.email===email);a.email_confirmed_at=stamp();save();},progress:(id,status,note)=>{const a=state.apps[id];a.status=status;revise(a);state.events[id].push({event:status,note,created_at:stamp()});save();}};
+ window.__customerFixture={client,download,snapshot:()=>clone(state),hold:op=>held.set(op,true),release:op=>{held.delete(op);for(const p of pending.filter(x=>x.op===op))p.resolve();},fail:(op,when='before')=>{state.failures[op]=when;save();},switchUser:(id,event='SIGNED_IN',k=customerKey)=>{state.sessions[k]=id;save();notify(k,event);},confirm:email=>{const a=Object.values(state.accounts).find(x=>x.email===email);a.email_confirmed_at=stamp();save();},progress:(id,status,note)=>{const a=state.apps[id];a.status=status;revise(a);state.events[id].push({event:status,note,created_at:stamp()});save();}};
 }
 
 export const sdkMock=`export const createClient=(url,key,options)=>window.__customerFixture.client(options.auth.storageKey);`;

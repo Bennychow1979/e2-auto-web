@@ -20,7 +20,8 @@ try {
   }
   const configContext = {window: {}};
   vm.runInNewContext(await read('e2-config.js'), configContext);
-  checkEqual(configContext.window.E2_CONFIG.financingCases, false, 'Checked-in config must default financing off');
+  checkEqual(configContext.window.E2_CONFIG.financingCases, true, 'Final release config must enable financing');
+  checkEqual(configContext.window.E2_CONFIG.salesAssistedIntake, true, 'Final release config must enable staff-assisted intake');
 
   // Verify the real routing predicate and SDK options rather than a parallel
   // reimplementation. Replacing its imports makes a remote SDK impossible.
@@ -105,7 +106,7 @@ try {
   membership = {role: 'sales', active: true}; signedIn = true; globalThis.E2_CONFIG = {financingCases: true};
   await assert.rejects(intake.who, /No finance schema or unexpected RPC: e2_finance_is_dispatcher/); assertions++;
   checkEqual(networkAttempts, 0, 'The isolated release gate must never attempt network access');
-  console.log(`PASS financing release gate: ${assertions} synthetic assertions (exact flag, default config, staff/public auth isolation, legacy intake, unified broker with no Storage fallback, access checks)`);
+  console.log(`PASS financing release gate: ${assertions} synthetic assertions (exact flag, final release config, staff/public auth isolation, legacy intake, unified broker with no Storage fallback, access checks)`);
 } finally {
   for (const [key, descriptor] of Object.entries(originalGlobals)) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];

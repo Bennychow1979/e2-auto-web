@@ -2,6 +2,7 @@ import {test as base, expect} from '@playwright/test';
 import {
   applicationId, staffId, files, browserFixture, initializePreviewFixture,
 } from './fixtures/preview-fixtures.mjs';
+import {fixture as financingFixture, financingDataMock, ids as financingIds, initializeFinancingFixture} from './fixtures/financing-fixtures.mjs';
 
 // The real intake adapter and loan workspace use this deliberately old-schema
 // db. Every unlisted table/RPC throws, including all new financing APIs. Nothing
@@ -45,10 +46,25 @@ function legacyDataMock() {
       },
       storage: {from(bucket) {
         const s = state(); s.calls.push({bucket});
-        if (bucket !== 'intake-documents') throw Error('Unexpected private bucket: ' + bucket);
-        return {download: async path => ({data: await window.__previewFixture.download(path)})};
+        throw Error('Direct Storage fallback is forbidden in this broker fixture: ' + bucket);
       }},
     };
+    if (typeof window !== 'undefined') window.__releaseGateDB = db;
+  `;
+}
+// The real intake adapter must use the same authenticated broker boundary even
+// when financing is disabled. Only that transport boundary is synthetic here;
+// the adapter, auth/feature gates, preview renderer and cleanup remain real.
+function brokerDataMock() {
+  return `
+    export async function downloadDocument(client, source, path) {
+      const state = window.__releaseGateFixture;
+      if (client !== window.__releaseGateDB || source !== 'intake' || !state.files.some(file => file.path === path)) {
+        throw Error('Unexpected synthetic broker identity or document.');
+      }
+      state.calls.push({method: 'brokerDownload', source, path});
+      return window.__previewFixture.download(path);
+    }
   `;
 }
 // Parse emitted browser code during collection, including on hosts without IPC.
@@ -56,6 +72,8 @@ const mockExports = await import(`data:text/javascript;charset=utf-8,${encodeURI
 for (const name of ['db', 'check', 'getVehicles']) {
   if (!(name in mockExports)) throw Error(`Legacy test adapter is missing ${name}`);
 }
+const brokerExports = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(brokerDataMock())}`);
+if (typeof brokerExports.downloadDocument !== 'function') throw Error('Legacy broker fixture is missing downloadDocument');
 
 const test = base.extend({
   audit: [async ({page, context, baseURL}, use) => {
@@ -74,19 +92,19 @@ const test = base.extend({
     if (!page.isClosed()) {
       const calls = await page.evaluate(() => window.__releaseGateFixture?.calls || []);
       expect(calls.filter(call => /financ/i.test(call.rpc || call.table || '')), 'Disabled rollout cannot require any finance RPC or table').toEqual([]);
+      expect(calls.filter(call => Object.hasOwn(call, 'bucket')), 'Legacy downloads must never fall back to direct Storage').toEqual([]);
     }
   }, {auto: true}],
 });
-test.use({timezoneId: 'UTC'});
+test.use({timezoneId: 'UTC', serviceWorkers: 'block'});
 
 async function setConfig(page, variant) {
-  if (variant === 'committed default') return;
   const body = variant === 'missing config' ? 'delete window.E2_CONFIG;'
     : `window.E2_CONFIG = Object.freeze(${JSON.stringify(variant === 'missing flag' ? {} : {financingCases: variant === 'truthy string' ? 'true' : false})});`;
   await page.route('**/e2-config.js*', route => route.fulfill({contentType: 'text/javascript', body}));
 }
 
-for (const variant of ['committed default', 'missing config', 'missing flag', 'truthy string']) {
+for (const variant of ['explicit false', 'missing config', 'missing flag', 'truthy string']) {
   for (const source of ['intake', 'loan']) {
     test(`${variant}: ${source} case route stops before any data import`, async ({page, audit}) => {
       await setConfig(page, variant);
@@ -105,6 +123,45 @@ for (const variant of ['committed default', 'missing config', 'missing flag', 't
   }
 }
 
+// Do not intercept e2-config.js here: these checks exercise the actual release
+// flags and real page routing, while every data operation stays synthetic.
+for (const source of ['intake', 'loan']) {
+  test(`committed release: ${source} case route is enabled without automatic mutations`, async ({page, audit}) => {
+    await page.addInitScript(initializeFinancingFixture, financingFixture({role: 'sales', tracking: false, handed: false}));
+    await page.route('**/financing-data.js*', route => route.fulfill({contentType: 'text/javascript', body: financingDataMock()}));
+    await page.goto(`/financing-case.html?source=${source}&id=${financingIds.source}`);
+    expect(await page.evaluate(() => ({financingCases: window.E2_CONFIG.financingCases, salesAssistedIntake: window.E2_CONFIG.salesAssistedIntake}))).toEqual({financingCases: true, salesAssistedIntake: true});
+    await expect(page.getByRole('heading', {name: 'Synthetic test applicant', exact: true})).toBeVisible();
+    await expect(page.getByRole('button', {name: 'Start case tracking', exact: true})).toBeVisible();
+    await expect(page.locator('form[data-action="review"]')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__financeFixture.calls.map(call => call.method))).toEqual(['who', 'load']);
+    expect(audit.requests.some(url => /\/e2-config\.js(?:\?|$)/.test(url))).toBe(true);
+    expect(audit.requests.filter(url => /\/e2-data\.js(?:\?|$)/.test(url)), 'The enabled test must not import an SDK-backed adapter').toEqual([]);
+  });
+}
+
+test('committed release: staff-assisted route opens a private draft entry without creating a case', async ({page, audit}) => {
+  await page.addInitScript(() => {window.__enabledAssistedFixture = {calls: []};});
+  await page.route('**/intake-staff-data.js*', route => route.fulfill({contentType: 'text/javascript', body: `
+    export const who=async()=>({id:'${financingIds.sales}',role:'sales'});
+    export const cars=async()=>[];
+    export const check=result=>{if(result.error)throw result.error;return result.data;};
+    export const db={auth:{onAuthStateChange(){}},rpc:async name=>{
+      window.__enabledAssistedFixture.calls.push(name);
+      if(name!=='e2_staff_intake_drafts')throw Error('Unexpected mutation in enabled-route smoke test.');
+      return {data:[]};
+    }};
+    export const download=()=>{throw Error('No file download in enabled-route smoke test.');};
+  `}));
+  await page.goto('/staff-assisted-intake.html');
+  expect(await page.evaluate(() => ({financingCases: window.E2_CONFIG.financingCases, salesAssistedIntake: window.E2_CONFIG.salesAssistedIntake}))).toEqual({financingCases: true, salesAssistedIntake: true});
+  await expect(page.getByRole('heading', {name: 'Start for a customer', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Create private draft', exact: true})).toBeVisible();
+  expect(await page.evaluate(() => window.__enabledAssistedFixture.calls)).toEqual(['e2_staff_intake_drafts']);
+  expect(audit.requests.some(url => /\/e2-config\.js(?:\?|$)/.test(url))).toBe(true);
+  expect(audit.requests.filter(url => /\/e2-data\.js(?:\?|$)/.test(url)), 'The enabled test must not import an SDK-backed adapter').toEqual([]);
+});
+
 async function installLegacy(page, kind, variant = 'explicit false', options = {}) {
   await setConfig(page, variant);
   await page.addInitScript(initializePreviewFixture, browserFixture);
@@ -119,6 +176,7 @@ async function installLegacy(page, kind, variant = 'explicit false', options = {
     },
   });
   await page.route('**/e2-data.js*', route => route.fulfill({contentType: 'text/javascript', body: legacyDataMock()}));
+  await page.route('**/document-download.mjs*', route => route.fulfill({contentType: 'text/javascript', body: brokerDataMock()}));
   await page.route('**/financing-data.js*', route => route.fulfill({contentType: 'text/javascript', body: 'throw Error("No financing schema in this legacy fixture.");'}));
   await page.goto(kind === 'intake' ? '/intake-workspace.html' : '/loans.html');
 }
@@ -157,6 +215,22 @@ for (const variant of ['explicit false', 'missing flag']) {
         await preview.getByRole('button', {name: 'Close preview', exact: true}).click();
         await expect(preview).not.toBeVisible();
         await expect.poll(() => page.evaluate(() => window.__previewFixture.liveURLs.size)).toBe(0);
+        expect(await page.evaluate(() => window.__releaseGateFixture.calls.filter(call => call.method === 'brokerDownload'))).toEqual([
+          {method: 'brokerDownload', source: 'intake', path: files.find(file => file.id === 'image-file').path},
+        ]);
+        // A broker denial must keep the preview empty, with no direct Storage
+        // retry, even on a page using the legacy (financing-disabled) controls.
+        await page.evaluate(() => {window.__previewFixture.mode = 'failed';});
+        await page.locator('[data-file="image-file"]').click();
+        await expect(preview.getByText(/Could not load this document/)).toBeVisible();
+        await expect(preview.locator('img, canvas, a[download]')).toHaveCount(0);
+        await expect.poll(() => page.evaluate(() => window.__previewFixture.liveURLs.size)).toBe(0);
+        expect(await page.evaluate(() => window.__releaseGateFixture.calls.filter(call => call.method === 'brokerDownload'))).toEqual([
+          {method: 'brokerDownload', source: 'intake', path: files.find(file => file.id === 'image-file').path},
+          {method: 'brokerDownload', source: 'intake', path: files.find(file => file.id === 'image-file').path},
+        ]);
+        await preview.getByRole('button', {name: 'Close preview', exact: true}).click();
+        await expect(preview).not.toBeVisible();
       } else {
         await expect(page.getByRole('link', {name: 'View supporting documents ↗', exact: true})).toHaveAttribute('href', `documents.html?application=${applicationId}&staff=1`);
       }
