@@ -26,5 +26,31 @@ test('errors fail closed instead of returning an empty successful dashboard',asy
  const f=fixture({finance_cases:{data:[{id:'case1'}],count:1},finance_applications:{error:Error('revoked')}});await assert.rejects(f.api.list(),/revoked/);
 });
 test('invalid filters and page offsets never issue queries',async()=>{
- const {api,calls}=fixture();for(const options of [{filter:'guessed'},{page:-1},{page:1.5}])await assert.rejects(api.list(options));assert.equal(calls.length,0);
+ const {api,calls}=fixture();for(const options of [{filter:'guessed'},{progress:'guessed'},{progress:'approved,withdrawn'},{page:-1},{page:1.5}])await assert.rejects(api.list(options));assert.equal(calls.length,0);
+});
+
+test('every supported lender state filters parent cases before exact counting and pagination using the case FK',async()=>{
+ for(const progress of ['draft','ready','submitted','under_review','needs_information','approved','rejected','withdrawn']){
+  const {api,calls}=fixture();await api.list({progress,filter:'assigned',search:'Customer',page:1});
+  const ops=calls[0][1];
+  assert(ops[0][1].includes('matching_applications:finance_applications!finance_applications_case_id_fkey!inner(id)'));
+  assert.deepEqual(ops[0][2],{count:'exact'});
+  assert.deepEqual(ops.find(x=>x[0]==='eq'),['eq','matching_applications.status',progress]);
+  assert.deepEqual(ops.at(-1),['range',20,39]);
+  assert(ops.some(x=>x[0]==='not'&&x[1]==='office_admin'));
+  assert(ops.some(x=>x[0]==='ilike'&&x[1]==='case_name'));
+ }
+});
+
+test('all states keeps cases without bank applications and has no inner relation requirement',async()=>{
+ const {api,calls}=fixture({finance_cases:{data:[{id:'no-bank'}],count:1}});
+ const out=await api.list();assert.equal(out.cases.length,1);
+ assert(!calls[0][1][0][1].includes('!inner'));assert(!calls[0][1].some(x=>x[0]==='eq'));
+});
+
+test('matching bank IDs are not used to hide other banks or inflate parent count',async()=>{
+ const {api,calls}=fixture({finance_cases:{data:[{id:'case1',matching_applications:[{id:'bank-a'},{id:'bank-b'}]}],count:1},finance_applications:{data:[{id:'bank-a',case_id:'case1',status:'approved'},{id:'bank-b',case_id:'case1',status:'approved'},{id:'bank-c',case_id:'case1',status:'needs_information'}],count:3}});
+ const out=await api.list({progress:'approved'});
+ assert.equal(out.count,1);assert.deepEqual(out.cases,[{id:'case1'}]);assert.equal(out.applications.length,3);
+ const ops=calls.find(c=>c[0]==='finance_applications')[1];assert(!ops.some(x=>x[0]==='eq'));assert.deepEqual(ops.find(x=>x[0]==='in'),['in','case_id',['case1']]);
 });
