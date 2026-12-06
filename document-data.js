@@ -1,5 +1,6 @@
+import {downloadDocument} from './document-download.mjs?v=assisted-20261206-1';
 import {customerDB,check} from './customer-data.js?v=customer-1';
-import {db as staffDB} from './e2-data.js?v=documents-1';
+import {db as staffDB} from './e2-data.js?v=assisted-20261206-1';
 export {check};
 export const staffView=new URLSearchParams(location.search).get('staff')==='1';
 export const db=staffView?staffDB:customerDB;
@@ -16,3 +17,5 @@ export const storage=()=>db.storage.from('loan-documents');
 export const requirements=id=>db.rpc('e2_loan_document_requirements',{target:id}).then(check);
 export const institutionChoices=id=>db.rpc('e2_loan_institution_choices',{target:id}).then(check);
 export const selectInstitution=(a,name,guarantor)=>db.rpc('e2_set_loan_institution',{target:a.id,institution_name:name,guarantor_needed:guarantor,expected_revision:a.revision}).then(unwrap);
+
+export const download=path=>downloadDocument(db,'loan',path);

@@ -1,6 +1,6 @@
 import {ft,flowHTML,flowURL,flowLocale,setupCustomerFlow,documentHint,documentProgress,documentSummary,documentNotice} from './customer-flow-language.mjs';
 import {requirementItems,retainedItems,requirementSummary,requirementNotice} from './loan-document-requirements.mjs';
-import {db,staffView,check,sessionUser,application,documentRows,setType,reserve,finish,remove,storage,requirements,institutionChoices,selectInstitution} from './document-data.js';
+import {db,staffView,check,sessionUser,application,documentRows,setType,reserve,finish,remove,storage,download,requirements,institutionChoices,selectInstitution} from './document-data.js?v=assisted-20261206-1';
 import {checklist,applicantTypes,recentMonths,categoryProgress,MAX_BYTES,fileType} from './document-fields.js';
 import {esc} from './loan-ui.js?v=flow-20261113';
 import {validId} from './saved-intent.js';
@@ -10,7 +10,7 @@ const $=id=>document.getElementById(id),main=$('documentMain'),id=new URLSearchP
 let user=null,app=null,rows=[],busy=false,epoch=0,currentItem=null,replacement=null,requirementsState=null,choices=[];
 const canEdit=()=>!staffView&&app?.customer_id===user?.id&&['Draft','Submitted to E2','Needs information'].includes(app.status);
 const activeRows=()=>rows.filter(r=>!r.removed_at);
-const filePreview=createDocumentPreview({dialog:$('previewDialog'),title:$('previewTitle'),content:$('previewContent'),closeButton:$('closePreview'),translate:ft,download:path=>storage().download(path).then(check)});
+const filePreview=createDocumentPreview({dialog:$('previewDialog'),title:$('previewTitle'),content:$('previewContent'),closeButton:$('closePreview'),translate:ft,download});
 function revokePreview(){filePreview.close()}
 function gate(text){epoch++;user=null;app=null;rows=[];requirementsState=null;choices=[];revokePreview();$('uploadDialog').close();main.innerHTML=flowHTML`<section class="intro"><div><h1>Your documents.</h1><p>${esc(ft(text))}</p><a class="primary" href="${staffView?'portal.html':'my-e2.html?application='+encodeURIComponent(id||'')}">${ft(staffView?'Staff sign in':'Sign in to your application')} ↗</a></div></section>`}
 const disabledBefore=new WeakMap();

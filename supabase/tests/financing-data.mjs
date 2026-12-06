@@ -16,7 +16,9 @@ const db={
 };
 globalThis.__financingAdapterTest={db,check:r=>{if(r.error)throw r.error;return r.data;}};
 const original=await readFile(new URL('../../financing-data.js',import.meta.url),'utf8');
-const source=original.replace("import {db, check} from './e2-data.js';",'const {db,check}=globalThis.__financingAdapterTest;');
+const source=original.replace(/import\s*\{\s*db\s*,\s*check\s*\}\s*from\s*['"]\.\/e2-data\.js(?:\?[^'"]*)?['"];?/,'const {db,check}=globalThis.__financingAdapterTest;')
+  .replace(/(['"])\.\/document-download\.mjs(?:\?[^'"]*)?\1/,JSON.stringify(new URL('../../document-download.mjs',import.meta.url).href));
+assert.doesNotMatch(source,/from\s*['"]\.\/e2-data\.js/,'The real SDK adapter must be replaced before evaluation');
 const api=await import('data:text/javascript;charset=utf-8,'+encodeURIComponent(source));
 for(const kind of ['intake','loan']){
  calls.length=0;

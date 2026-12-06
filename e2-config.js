@@ -6,6 +6,7 @@ window.E2_CONFIG = Object.freeze({
   mileageChecks: true,
   // Keep off until separately approved migration and hosted Auth/Storage checks pass.
   financingCases: false,
+  salesAssistedIntake: false,
   // Enable only after the Partner migration and hosted access checks pass.
   partnerReferrals: true,
   supabaseUrl: 'https://gkppiuuwsecojcnvkzjl.supabase.co',
