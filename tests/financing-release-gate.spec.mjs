@@ -156,7 +156,7 @@ test('committed release: staff-assisted route opens a private draft entry withou
   await page.goto('/staff-assisted-intake.html');
   expect(await page.evaluate(() => ({financingCases: window.E2_CONFIG.financingCases, salesAssistedIntake: window.E2_CONFIG.salesAssistedIntake}))).toEqual({financingCases: true, salesAssistedIntake: true});
   await expect(page.getByRole('heading', {name: 'Start for a customer', exact: true})).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Create private draft', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Create private draft →', exact: true})).toBeVisible();
   expect(await page.evaluate(() => window.__enabledAssistedFixture.calls)).toEqual(['e2_staff_intake_drafts']);
   expect(audit.requests.some(url => /\/e2-config\.js(?:\?|$)/.test(url))).toBe(true);
   expect(audit.requests.filter(url => /\/e2-data\.js(?:\?|$)/.test(url)), 'The enabled test must not import an SDK-backed adapter').toEqual([]);
