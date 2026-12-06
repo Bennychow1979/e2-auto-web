@@ -39,6 +39,156 @@ test.use({timezoneId: 'UTC', serviceWorkers: 'block'});
 
 const form = (page, action) => page.locator(`form[data-action="${action}"]`);
 
+async function answerDiscard(page, action, accept, type='confirm') {
+  const pending=page.waitForEvent('dialog');
+  const operation=action();
+  const dialog=await pending;
+  expect(dialog.type()).toBe(type);
+  if(type==='confirm') expect(dialog.message()).toContain('尚未保存');
+  await (accept?dialog.accept():dialog.dismiss());
+  await operation;
+}
+
+test('unsaved guard: refresh cancellation preserves input; confirmed discard reloads once',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  const assign=form(page,'assign-admin');
+  await assign.locator('[name="note"]').fill('Keep this unsaved assignment note.');
+  await expect(page.locator('#financeUnsaved')).toBeVisible();
+  const refresh=()=>page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await answerDiscard(page,refresh,false);
+  expect(await calls(page,'load')).toHaveLength(1);
+  await expect(assign.locator('[name="note"]')).toHaveValue('Keep this unsaved assignment note.');
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+  await answerDiscard(page,refresh,true);
+  await expect(page.locator('#financeUnsaved')).toBeHidden();
+  await expect(assign.locator('[name="note"]')).toHaveValue('');
+  expect(await calls(page,'load')).toHaveLength(2);
+});
+
+test('unsaved guard: restoring text, choice and checkbox to their initial values clears the warning',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  const assign=form(page,'assign-admin');
+  await assign.locator('[name="note"]').fill('Changed');
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await assign.locator('[name="access"]').check();
+  await assign.locator('[name="note"]').fill('');
+  await assign.locator('[name="office"]').selectOption(ids.office);
+  await expect(page.locator('#financeUnsaved')).toBeVisible();
+  await assign.locator('[name="access"]').uncheck();
+  await expect(page.locator('#financeUnsaved')).toBeHidden();
+  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.type());await d.dismiss();});
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect.poll(async()=> (await calls(page,'load')).length).toBe(2);
+  expect(dialogs).toEqual([]);
+});
+
+test('unsaved guard: saving one form warns about another and failed save retains both edits',async({page})=>{
+  await install(page,{applications:[application('portal','draft')]});
+  await summary(card(page,application('portal').id),'Edit prepared application').click();
+  const existing=page.locator(`form[data-action="save-application"][data-id="${application('portal').id}"]`);
+  await existing.locator('[name="note"]').fill('Other unsaved bank note.');
+  const draft=await fillDraft(page,'email');
+  const save=()=>draft.getByRole('button',{name:'Create application draft',exact:true}).click();
+  await answerDiscard(page,save,false);
+  expect(await calls(page,'saveApplication')).toEqual([]);
+  await page.evaluate(()=>{window.__financeFixture.failures.saveApplication='Synthetic save failure';});
+  await answerDiscard(page,save,true);
+  await expect(page.getByRole('alert')).toHaveText('Synthetic save failure');
+  await expect(existing.locator('[name="note"]')).toHaveValue('Other unsaved bank note.');
+  await expect(draft.locator('[name="subject"]')).toHaveValue('Synthetic email subject');
+  await expect(page.locator('#financeUnsaved')).toBeVisible();
+  await page.evaluate(()=>{delete window.__financeFixture.failures.saveApplication;});
+  await answerDiscard(page,save,true);
+  await expect(page.locator('.financeApplication')).toHaveCount(2);
+  await expect(page.locator('#financeUnsaved')).toBeHidden();
+  expect((await state(page)).applications.find(a=>a.id===application('portal').id).note).not.toBe('Other unsaved bank note.');
+});
+
+test('unsaved guard: own-form save needs no discard prompt and clears the warning only after success',async({page})=>{
+  await install(page);
+  const draft=await fillDraft(page,'email');
+  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.type());await d.dismiss();});
+  await page.evaluate(()=>{window.__financeFixture.failures.saveApplication='Synthetic retry needed';});
+  await draft.getByRole('button').click();
+  await expect(page.getByRole('alert')).toHaveText('Synthetic retry needed');
+  await expect(page.locator('#financeUnsaved')).toBeVisible();
+  await page.evaluate(()=>{delete window.__financeFixture.failures.saveApplication;});
+  await draft.getByRole('button').click();
+  await expect(page.locator('.financeApplication')).toHaveCount(1);
+  await expect(page.locator('#financeUnsaved')).toBeHidden();
+  expect(dialogs).toEqual([]);
+});
+
+test('unsaved guard: return link uses native leave warning and cancel keeps the case',async({page})=>{
+  await page.route('**/intake-workspace.html',route=>route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width,initial-scale=1"><h1>Returned to intake</h1>'}));
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  await form(page,'assign-admin').locator('[name="note"]').fill('Keep on return cancellation.');
+  const back=()=>page.locator('#financeMain a.backLink').click();
+  await answerDiscard(page,back,false,'beforeunload');
+  await expect(form(page,'assign-admin').locator('[name="note"]')).toHaveValue('Keep on return cancellation.');
+  await answerDiscard(page,back,true,'beforeunload');
+  await expect(page.getByRole('heading',{name:'Returned to intake'})).toBeVisible();
+});
+
+test('unsaved guard: browser Back cancellation and reload cancellation retain the draft',async({page})=>{
+  await page.route('**/guard-back-target',route=>route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width,initial-scale=1"><h1>Previous page</h1>'}));
+  await page.goto('/guard-back-target');
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  const note=form(page,'assign-admin').locator('[name="note"]');
+  await note.fill('Keep browser-navigation draft.');
+  await answerDiscard(page,()=>page.evaluate(()=>history.back()),false,'beforeunload');
+  await expect(note).toHaveValue('Keep browser-navigation draft.');
+  await answerDiscard(page,()=>page.evaluate(()=>location.reload()),false,'beforeunload');
+  await expect(note).toHaveValue('Keep browser-navigation draft.');
+});
+
+test('unsaved guard: sign-out can be cancelled but auth revocation always clears private edits',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  await form(page,'assign-admin').locator('[name="note"]').fill('Private synthetic unsaved note.');
+  await answerDiscard(page,()=>page.locator('#financeSignOut').click(),false);
+  expect(await calls(page,'signOut')).toEqual([]);
+  await expect(page.locator('#financeUnsaved')).toBeVisible();
+  await page.evaluate(()=>window.__financeFixture.auth('SIGNED_OUT',null));
+  await expectPrivateUICleared(page);
+  expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(false);
+});
+
+test('unsaved guard: confirmed sign-out clears edits without retaining a leave warning',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  await form(page,'assign-admin').locator('[name="note"]').fill('Synthetic sign-out discard.');
+  await answerDiscard(page,()=>page.locator('#financeSignOut').click(),true);
+  await expectPrivateUICleared(page);
+  expect(await calls(page,'signOut')).toHaveLength(1);
+  expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(false);
+});
+
+test('unsaved guard: read-only loads do not warn, but an unfinished save remains protected through reload',async({page})=>{
+  await install(page,{role:'sales',tracking:false,handed:false});
+  const blocked=()=>page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
+  expect(await blocked()).toBe(false);
+  await page.evaluate(()=>window.__financeFixture.defer.push('load','start'));
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  expect(await blocked()).toBe(false);
+  await release(page,'load',2);
+  await page.getByRole('button',{name:'Start case tracking',exact:true}).click();
+  expect(await blocked()).toBe(true);
+  await release(page,'start');
+  await expect.poll(async()=> (await calls(page,'load')).length).toBe(3);
+  expect(await blocked()).toBe(true);
+  await release(page,'load',3);
+  expect(await blocked()).toBe(false);
+});
+
+test('unsaved guard: account change clears unsaved private inputs without requesting confirmation',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  await form(page,'assign-admin').locator('[name="note"]').fill('Synthetic old-account note.');
+  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.type());await d.dismiss();});
+  await page.evaluate(()=>window.__financeFixture.auth('USER_UPDATED',{user:{id:'different-authenticated-user'}}));
+  await expectPrivateUICleared(page);
+  expect(dialogs).toEqual([]);
+  expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(false);
+});
+
 test('case refresh: blocks stale assignment and repeated refresh until the new case arrives',async({page})=>{
   await install(page,{role:'office_admin',userId:ids.coordinator});
   const assign=form(page,'assign-admin');
@@ -46,7 +196,7 @@ test('case refresh: blocks stale assignment and repeated refresh until the new c
   await assign.locator('[name="note"]').fill('Synthetic reassignment awaiting fresh case.');
   await assign.locator('[name="access"]').check();
   await page.evaluate(()=>window.__financeFixture.defer.push('load'));
-  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await answerDiscard(page,()=>page.getByRole('button',{name:'Refresh case',exact:true}).click(),true);
   await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','true');
   await expect(assign.locator('[name="office"]')).toBeDisabled();
   await expect(assign.getByRole('button')).toBeDisabled();
@@ -301,7 +451,7 @@ test('stale Admin reassignment preserves the newer owner and recovers through ex
   expect(await state(page)).toEqual(current);
   expect((await calls(page,'assignAdmin'))[0].args[0].revision).toBe(1);
   await expect(assign.locator('[name="note"]')).toHaveValue('Synthetic attempted reassignment from an old view.');
-  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await answerDiscard(page,()=>page.getByRole('button',{name:'Refresh case',exact:true}).click(),true);
   await expect(form(page,'assign-admin').locator('[name="office"]')).toHaveValue(ids.other);
   await expect(form(page,'assign-admin').getByRole('button')).toBeDisabled();
   expect(await calls(page,'assignAdmin')).toHaveLength(1);
@@ -720,7 +870,7 @@ test('Sign out button clears the case while a save is pending', async ({page}) =
   await install(page, {defer: ['saveApplication']});
   const draft = await fillDraft(page, 'email');
   await draft.getByRole('button', {name: 'Create application draft', exact: true}).click();
-  await page.getByRole('button', {name: 'Sign out', exact: true}).click();
+  await answerDiscard(page,()=>page.getByRole('button', {name: 'Sign out', exact: true}).click(),true);
   await expectPrivateUICleared(page);
   await release(page, 'saveApplication');
   await expectPrivateUICleared(page);
