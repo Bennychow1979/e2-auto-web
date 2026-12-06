@@ -12,15 +12,19 @@ export function createOverviewApi(db){
    if(!member?.active||!['super_admin','admin','office_admin','sales'].includes(member.role))throw Error('Active staff access required.');
    return {...user,role:member.role,is_dispatcher:checked(await db.rpc('e2_finance_is_dispatcher'))};
   },
-  async list({filter='all',search='',page=0}={}){
-   if(!['all','unassigned','assigned'].includes(filter)||!Number.isSafeInteger(page)||page<0)throw Error('Invalid case filter.');
-   let query=db.from('finance_cases').select(CASE_FIELDS,{count:'exact'}).not('handed_at','is',null);
+  async list({filter='all',progress='all',search='',page=0}={}){
+   if(!['all','unassigned','assigned'].includes(filter)||!['all','draft','ready','submitted','under_review','needs_information','approved','rejected','withdrawn'].includes(progress)||!Number.isSafeInteger(page)||page<0)throw Error('Invalid case filter.');
+   // Explicit FK avoids the separate customer-selected-offer relationship.
+   // Inner embedding filters parent cases before counting and pagination.
+   const fields=CASE_FIELDS+(progress==='all'?'':',matching_applications:finance_applications!finance_applications_case_id_fkey!inner(id)');
+   let query=db.from('finance_cases').select(fields,{count:'exact'}).not('handed_at','is',null);
+   if(progress!=='all')query=query.eq('matching_applications.status',progress);
    if(filter==='unassigned')query=query.is('office_admin',null);
    if(filter==='assigned')query=query.not('office_admin','is',null);
    const term=String(search).trim().slice(0,100);
    if(term)query=query.ilike('case_name','%'+term.replace(/[\\%_]/g,'\\$&')+'%');
    const result=await query.order('handed_at',{ascending:false}).order('id').range(page*PAGE_SIZE,(page+1)*PAGE_SIZE-1);
-   const cases=checked(result)||[];
+   const cases=(checked(result)||[]).map(({matching_applications,...item})=>item);
    if(!cases.length)return {cases,applications:[],profiles:[],count:result.count,partial:false};
    const ids=cases.map(c=>c.id),people=[...new Set(cases.flatMap(c=>[c.salesperson,c.coordinator,c.office_admin]).filter(Boolean))];
    const [apps,profiles]=await Promise.all([
