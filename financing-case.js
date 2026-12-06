@@ -10,8 +10,26 @@ import {uuid, label, items, portalURL, emailAddress, localDateTime, isoDateTime,
 const $ = id => document.getElementById(id), main = $('financeMain');
 const params = new URLSearchParams(location.search), sourceKind = params.get('source'), sourceId = params.get('id');
 const back = sourceKind === 'loan' ? 'loans.html' : 'intake-workspace.html';
-let user = null, snapshot = null, epoch = 0, busy = false, observedAuthUser;
+let user = null, snapshot = null, epoch = 0, busy = false, saving = false, observedAuthUser;
 const locked = new Map();
+const formBaselines = new Map();
+function formState(form) {
+  // Disabled fields still count while a save is pending; FormData would omit them.
+  return JSON.stringify([...form.querySelectorAll('input,textarea,select')].map(el=>
+    [el.name,el.type,['checkbox','radio'].includes(el.type)?el.checked:el.value]));
+}
+function hasUnsaved(except = null) {
+  return [...formBaselines].some(([form,baseline])=>form!==except && form.isConnected && formState(form)!==baseline);
+}
+function updateUnsaved() {
+  const hint=$('financeUnsaved');
+  if(hint) hint.hidden=!hasUnsaved();
+}
+function confirmDiscard(except = null) {
+  return !hasUnsaved(except) || window.confirm(except
+    ? 'Other forms have unsaved changes. Continuing will discard them after this save. Continue?\n其他表单尚未保存；本次保存成功后会丢弃那些修改。继续？'
+    : 'You have unsaved changes. Discard them and continue?\n内容尚未保存。确定丢弃修改并继续？');
+}
 const emailChecks = new WeakMap();
 const preview = createDocumentPreview({dialog:$('financeFilePreview'),title:$('financeFileTitle'),content:$('financeFileBody'),closeButton:$('financeFileClose'),download:path => api.download(sourceKind, path)});
 const date = value => value ? new Date(value).toLocaleString('en-MY', {dateStyle:'medium',timeStyle:'short'}) : 'Not recorded';
@@ -28,7 +46,7 @@ function lock(value) {
   main.setAttribute('aria-busy', String(value));
 }
 function gate(message) {
-  epoch++; user = null; snapshot = null; preview.close(); lock(false);
+  epoch++; user = null; snapshot = null; saving = false; formBaselines.clear(); preview.close(); lock(false);
   main.innerHTML = `<section class="financeIntro"><h1>Financing case.</h1><p>${esc(message)}</p><a class="primary" href="portal.html">Staff sign in ↗</a></section>`;
   $('financeSignOut').hidden = true;
 }
@@ -45,22 +63,23 @@ async function refresh(message = '') {
     snapshot = result; render(message);
   } catch (e) {
     if (run !== epoch || !user) return;
-    snapshot = null;
+    snapshot = null; formBaselines.clear();
     main.innerHTML = `<section class="financeIntro"><a href="${back}" class="backLink">← Applications</a><h1>Case unavailable.</h1><p>${esc(e.message || 'Could not load this case.')}</p><p>Access may have changed, or case tracking has not been activated in the database. Do not enter or submit an application until this is resolved.</p><button id="financeRetry" class="secondary">Check again</button></section>`;
     $('financeRetry').onclick = () => refresh();
   } finally {if (run === epoch && user) lock(false);}
 }
-async function change(action, message = 'Saved. The case has been refreshed.') {
-  if (busy || !user || !snapshot) return;
-  const run = epoch; lock(true); $('financeError').textContent = '';
+async function change(action, message = 'Saved. The case has been refreshed.', form = null) {
+  if (busy || !user || !snapshot || !confirmDiscard(form)) return;
+  const run = epoch; saving = true; lock(true); $('financeError').textContent = '';
   try {
     await action();
     if (run === epoch && user) await refresh(message);
   } catch (e) {
     if (run === epoch && user) error(e.message || 'Could not save. Review the error and refresh before retrying.');
-  } finally {if (run === epoch && user) lock(false);}
+  } finally {saving = false; if (run === epoch && user) lock(false);}
 }
 function render(message = '') {
+  formBaselines.clear();
   const {source, files, workspace:w} = snapshot, c = w?.case;
   const staff = (w?.staff || []).map(p=>({...p,identity_name:`${p.display_name?.trim() || 'Staff account'} · ${p.user_id}`})), applications = w?.applications || [], institutions = w?.institutions || [];
   const person = id => staff.find(p => p.user_id === id)?.display_name || (id ? id : 'Not assigned');
@@ -81,7 +100,7 @@ function render(message = '') {
   main.innerHTML = `<div class="financeActions"><a class="backLink" href="${back}">← ${sourceKind === 'loan' ? 'Registered applications' : 'Customer intake'}</a><button class="textButton" id="financeRefresh">Refresh case</button></div>
     <section class="financeIntro"><span class="eyebrow">E2 FINANCING FOLLOW-UP</span><h1>${esc(c?.case_name || source.details?.name || 'Customer case')}</h1><p>${esc(source.vehicle_summary?.name)}${source.vehicle_summary?.plate ? ' · ' + esc(source.vehicle_summary.plate) : ''}</p><p>Case reference ${esc(c?.id || source.id)}</p></section>
     <div class="financeNotice">Customer-provided information requires staff review. Lender decisions and customer choices are recorded by staff. E2 does not log in to a lender portal or send financing email from this page.</div>
-    <p id="financeError" class="financeError" role="alert" tabindex="-1"></p><p class="financeMessage" role="status">${esc(message)}</p>
+    <p id="financeError" class="financeError" role="alert" tabindex="-1"></p><p class="financeMessage" role="status">${esc(message)}</p><p id="financeUnsaved" class="financeHint" role="status" hidden>Unsaved changes — save the relevant form before leaving. / 内容尚未保存，请先保存对应表单。</p>
     ${!c ? `<section class="financeSection"><h2>${legacyHandover?'Review the existing handover.':'Start a clear case record.'}</h2>${legacyHandover ? `<div class="financeOwners"><p><strong>Existing Salesman account</strong><span>${esc(source.salesperson || 'Missing assignment')}</span></p><p><strong>Current Submission Admin account</strong><span>${esc(source.office_admin || 'Missing assignment')}</span></p><p><strong>Existing handover</strong><span>${esc(date(source.handed_at))}</span></p></div><p class="financeHint">Verify these existing account IDs against your confirmed staff records before adopting. Names alone are not identity confirmation.</p><p>This legacy guest case has already been handed over. Adopting it switches future progress to the checked financing workflow. Customer details, files, current Admin and existing handover are preserved; new lender applications need a fresh Salesman completeness review.</p>${canAdopt ? `<form data-action="adopt-legacy">${textArea('reason','Reason for adopting this existing handover','','required minlength="10"')}${check('adopt','I reviewed the current Salesman and Admin mapping. Preserve that assignment and start a fresh completeness review before any new lender application.')}<button class="primary">Adopt legacy handover into case tracking</button></form>` : '<p>A configured global loan coordinator or Super Admin must review and explicitly adopt this existing handover.</p>'}` : '<p>Keep the original application and uploaded files. Add a completeness review, Salesman-to-Admin handover and separate application records for each bank or credit company.</p><button class="primary" id="startFinance">Start case tracking</button>'}</section>` : `
     <section class="financeOwners"><p><strong>Salesman</strong><span>${esc(person(c.salesperson))}</span></p><p><strong>Case coordinator</strong><span>${esc(person(c.coordinator))}</span></p><p><strong>Submission Admin</strong><span>${esc(person(c.office_admin))}</span></p><p><strong>${esc(label(c.review_state))}</strong><span>${c.handed_at ? 'Handed over ' + esc(date(c.handed_at)) : 'Salesman review before handover'}</span></p></section>
     ${selected ? `<p class="financeNotice">Customer-selected offer: ${esc(selected.institution_name || institutions.find(i => i.id === selected.institution_id)?.name || 'Institution')} · ${rm(selected.offer_amount)} · ${esc(selected.offer_rate)}% · ${esc(selected.offer_tenure_months)} months. Instruction recorded: ${esc(c.selection_evidence)}</p>` : ''}
@@ -106,8 +125,9 @@ function render(message = '') {
   const assignmentForm=main.querySelector('form[data-action="assign-admin"]');
   if(assignmentForm) updateAssignmentChoice(assignmentForm);
   main.querySelectorAll('[data-staff-identity]').forEach(hint=>updateStaffIdentity(hint.closest('form')));
+  main.querySelectorAll('form[data-action]').forEach(form=>formBaselines.set(form,formState(form)));
   if(location.hash==='#assignment')$('assignment')?.scrollIntoView({block:'start'});
-  $('financeRefresh').onclick=()=>{if(!busy)void refresh('Case refreshed. Review any changes before continuing.');};
+  $('financeRefresh').onclick=()=>{if(!busy && confirmDiscard())void refresh('Case refreshed. Review any changes before continuing.');};
   if ($('startFinance')) $('startFinance').onclick = () => change(()=>api.start(sourceKind,sourceId),'Case tracking started. Review completeness before handover.');
 }
 function applicationForm(a, {c, files, institutions, staff}) {
@@ -239,6 +259,8 @@ function updateAssignmentChoice(form) {
     : unchanged ? 'This Admin is already assigned. Choose a different Admin to reassign / 当前负责人未改变，无需重复保存。'
     : 'Review the reason and confirm access before saving / 请填写原因并确认权限后保存。';
 }
+main.addEventListener('input',updateUnsaved);
+main.addEventListener('change',updateUnsaved);
 main.addEventListener('change', event => {
   const form=event.target.closest('form[data-action]');
   if(!form || busy || !['office','assignee'].includes(event.target.name)) return;
@@ -248,46 +270,48 @@ main.addEventListener('change', event => {
 main.addEventListener('submit', event => {
   const form=event.target.closest('form[data-action]'); if(!form) return; event.preventDefault();
   if(busy||!snapshot) return;
-  if(form.dataset.action==='adopt-legacy'){const values=new FormData(form);return void change(()=>api.adoptLegacy(sourceKind,snapshot.source,String(values.get('reason')||'').trim()),'Legacy handover adopted. The existing Admin is retained; a fresh Salesman review is required before new lender applications.');}
+  const save=(action,message)=>change(action,message,form);
+  if(form.dataset.action==='adopt-legacy'){const values=new FormData(form);return void save(()=>api.adoptLegacy(sourceKind,snapshot.source,String(values.get('reason')||'').trim()),'Legacy handover adopted. The existing Admin is retained; a fresh Salesman review is required before new lender applications.');}
   if(!snapshot.workspace) return;
   const values=new FormData(form), get=name=>String(values.get(name)||'').trim(), c=snapshot.workspace.case;
   const app=snapshot.workspace.applications.find(a=>a.id===form.dataset.id);
   try {
     switch(form.dataset.action) {
-      case 'review': return void change(()=>api.review(c,{details_checked:values.has('details'),documents_checked:values.has('documents'),missing_items:items(get('missing')),review_note:get('note')}));
-      case 'handoff': return void change(()=>api.handoff(c,get('office'),get('note')),'Complete case handed over to the receiving coordinator.');
-      case 'assign-admin': if(!get('office') || get('office')===c.office_admin){updateAssignmentChoice(form);return} return void change(()=>api.assignAdmin(c,get('office'),get('note')),'Submission Admin assignment saved.');
+      case 'review': return void save(()=>api.review(c,{details_checked:values.has('details'),documents_checked:values.has('documents'),missing_items:items(get('missing')),review_note:get('note')}));
+      case 'handoff': return void save(()=>api.handoff(c,get('office'),get('note')),'Complete case handed over to the receiving coordinator.');
+      case 'assign-admin': if(!get('office') || get('office')===c.office_admin){updateAssignmentChoice(form);return} return void save(()=>api.assignAdmin(c,get('office'),get('note')),'Submission Admin assignment saved.');
       case 'save-application': {
         const payload={institution_id:get('institution'),assignee:get('assignee'),channel:get('channel'),email_subject:get('subject'),email_body:get('body'),attachment_ids:values.getAll('attachment'),missing_documents:items(get('missing')),note:get('note')};
-        return void change(()=>api.saveApplication(c,app,payload),'Draft saved. No application has been submitted.');
+        return void save(()=>api.saveApplication(c,app,payload),'Draft saved. No application has been submitted.');
       }
-      case 'review-application': return void change(()=>api.reviewApplication(app,get('note')),'Application reviewed. Complete the actual submission outside E2 before recording it.');
+      case 'review-application': return void save(()=>api.reviewApplication(app,get('note')),'Application reviewed. Complete the actual submission outside E2 before recording it.');
       case 'submission': {
         const payload={submitted_at:isoDateTime(get('time')),external_reference:get('reference'),evidence:get('evidence')};
-        return void change(()=>api.recordSubmission(app,payload),'Your confirmed submission has been recorded.');
+        return void save(()=>api.recordSubmission(app,payload),'Your confirmed submission has been recorded.');
       }
       case 'outcome': {
         const payload={next_status:get('status'),missing_documents:items(get('missing')),offer_amount:offerNumber(get('amount'),'amount',1e8),offer_rate:offerNumber(get('rate'),'rate',100),offer_tenure_months:offerNumber(get('tenure'),'tenure',120),note:get('note')};
-        return void change(()=>api.outcome(app,payload));
+        return void save(()=>api.outcome(app,payload));
       }
-      case 'select': return void change(()=>api.selectOffer(c,app,get('instruction')),'The customer’s selected offer has been recorded.');
+      case 'select': return void save(()=>api.selectOffer(c,app,get('instruction')),'The customer’s selected offer has been recorded.');
       case 'institution': {
         const institution=snapshot.workspace.institutions.find(i=>i.id===form.dataset.id);
         if(get('portal')&&!portalURL(get('portal'))) throw Error('Use a verified public HTTPS portal URL without credentials or a fragment.');
         if(get('email')&&!emailAddress(get('email'))) throw Error('Enter one verified email address without extra headers or recipients.');
         const payload={name:get('name'),kind:get('kind'),portal_url:get('portal')||null,email_to:get('email')||null,required_documents:items(get('required')),active:values.has('active')};
-        return void change(()=>api.saveInstitution(institution,payload));
+        return void save(()=>api.saveInstitution(institution,payload));
       }
     }
   } catch(e) {error(e.message);}
 });
-$('financeSignOut').onclick=async()=>{try{await api.signOut();gate('Signed out.')}catch(e){gate(e.message)}};
+$('financeSignOut').onclick=async()=>{if(!confirmDiscard())return;try{await api.signOut();gate('Signed out.')}catch(e){gate(e.message)}};
 api?.db?.auth.onAuthStateChange((event, session)=>{
   if (session?.user?.id) observedAuthUser=session.user.id;
   if(event==='SIGNED_OUT'){observedAuthUser=null;gate('Sign in with your staff account.');}
   else if(user && observedAuthUser !== undefined && observedAuthUser !== user.id) gate('Sign in with your staff account.');
 });
-window.addEventListener('pagehide',()=>{epoch++;preview.close();snapshot=null;main.replaceChildren();});
+window.addEventListener('beforeunload',event=>{if(user && (saving || hasUnsaved())){event.preventDefault();event.returnValue='';}});
+window.addEventListener('pagehide',()=>{epoch++;saving=false;formBaselines.clear();preview.close();snapshot=null;main.replaceChildren();});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 if(!enabled){
   main.innerHTML=`<section class="financeIntro"><h1>Financing case tracking is not enabled yet.</h1><p>Continue using the existing staff application pages while setup is reviewed.</p><div class="financeActions"><a class="primary" href="intake-workspace.html">Customer intake ↗</a><a class="secondary" href="loans.html">Registered applications ↗</a></div></section>`;
