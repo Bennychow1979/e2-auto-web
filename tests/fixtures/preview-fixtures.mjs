@@ -62,6 +62,7 @@ export function documentDataMock(staffView = false) {
     export const sessionUser = async () => ({id: ${JSON.stringify(staffView ? staffId : customerId)}});
     export const application = async () => (${JSON.stringify(application)});
     export const documentRows = async () => ${JSON.stringify(files)};
+    export const download = path => window.__previewFixture.download(path);
     export const storage = () => ({download: async path => {
       try { return {data: await window.__previewFixture.download(path), error: null}; }
       catch (error) { return {data: null, error}; }

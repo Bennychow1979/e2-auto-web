@@ -1,5 +1,6 @@
+import {downloadDocument} from './document-download.mjs?v=assisted-20261206-1';
 
-import {db,check,getVehicles} from './e2-data.js?v=guest-1';
+import {db,check,getVehicles} from './e2-data.js?v=assisted-20261206-1';
 import {financingEnabled} from './financing-feature.mjs';
 export {db,check};
 export async function who(){const user=check(await db.auth.getUser()).user;if(!user)throw Error('Staff sign in required.');const membership=check(await db.from('staff_memberships').select('role,active').eq('user_id',user.id).single());if(!membership.active||!['super_admin','admin','office_admin','sales'].includes(membership.role))throw Error('Staff intake access required.');return {...user,role:membership.role,is_dispatcher:financingEnabled()?check(await db.rpc('e2_finance_is_dispatcher')):false}}
@@ -12,7 +13,7 @@ export const office=()=>db.rpc('e2_intake_office_choices').then(check);
 export const detail=async id=>{const results=await Promise.all([db.from('intake_submissions').select('*').eq('id',id).single().then(check),db.from('intake_files').select('*').eq('submission_id',id).order('created_at').then(check),db.from('intake_events').select('event,note,created_at').eq('submission_id',id).order('id').then(check)]);return {app:results[0],files:results[1],events:results[2]}};
 export const handoff=(a,office,message)=>db.rpc('e2_intake_handoff',{target:a.id,office,message,expected_revision:a.revision}).then(check);
 export const progress=(a,next_status,message)=>db.rpc('e2_intake_progress',{target:a.id,next_status,message,expected_revision:a.revision}).then(check);
-export const download=path=>db.storage.from('intake-documents').download(path).then(check);
+export const download=path=>downloadDocument(db,'intake',path);
 
 export const signOut=()=>db.auth.signOut({scope:'local'}).then(check);
 

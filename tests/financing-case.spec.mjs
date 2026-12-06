@@ -13,10 +13,13 @@ for (const name of ['db', ...actualExports]) {
 
 const test = base.extend({
   audit: [async ({page, context, baseURL}, use) => {
-    const result = {externalRequests: [], pageErrors: []};
+    const result = {externalRequests: [], pageErrors: [], configLoads: 0};
     page.on('pageerror', error => result.pageErrors.push(error.message));
     // Exercise the enabled branch without changing the deployed default-off flag.
-    await page.route('**/e2-config.js', route => route.fulfill({contentType:'text/javascript',body:'window.E2_CONFIG = Object.freeze({financingCases:true});'}));
+    await page.route('**/e2-config.js*', route => {
+      result.configLoads++;
+      return route.fulfill({contentType:'text/javascript',body:'window.E2_CONFIG = Object.freeze({financingCases:true});'});
+    });
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (['http:', 'https:'].includes(url.protocol) && url.origin !== new URL(baseURL).origin) {
@@ -25,13 +28,14 @@ const test = base.extend({
       } else await route.continue();
     });
     await use(result);
+    expect(result.configLoads, 'The enabled fixture must intercept the versioned configuration').toBeGreaterThan(0);
     expect(result.externalRequests, 'No remote resources, lender requests, or backend requests are allowed').toEqual([]);
     expect(result.pageErrors, 'No unhandled browser exceptions').toEqual([]);
     if (!page.isClosed()) await expectNoOverflow(page);
   }, {auto: true}],
 });
 
-test.use({timezoneId: 'UTC'});
+test.use({timezoneId: 'UTC', serviceWorkers: 'block'});
 
 const form = (page, action) => page.locator(`form[data-action="${action}"]`);
 const card = (page, id) => page.locator(`#application-${id}`);

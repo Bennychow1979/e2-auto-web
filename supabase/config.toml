@@ -42,3 +42,11 @@ verify_jwt = false
 # One-use database capability, server only; opt-in vehicle albums.
 [functions.e2-drive-photo-sync]
 verify_jwt = false
+
+# Default-off database schedule; single-use dispatch checked before any cleanup.
+[functions.e2-assisted-intake-cleanup]
+verify_jwt = true
+
+# Local candidate; handler also defaults off and checks live Auth/session/ACL.
+[functions.e2-document-download]
+verify_jwt = true

@@ -4,8 +4,9 @@ window.E2_CONFIG = Object.freeze({
   // Hosted endpoint and real Super Admin session verified before activation.
   managementDashboard: true,
   mileageChecks: true,
-  // Keep off until separately approved migration and hosted Auth/Storage checks pass.
-  financingCases: false,
+  // Release only after the assisted workflow and document broker are ready.
+  financingCases: true,
+  salesAssistedIntake: true,
   // Enable only after the Partner migration and hosted access checks pass.
   partnerReferrals: true,
   supabaseUrl: 'https://gkppiuuwsecojcnvkzjl.supabase.co',

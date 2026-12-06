@@ -1,4 +1,5 @@
-import {db, check} from './e2-data.js';
+import {downloadDocument} from './document-download.mjs?v=assisted-20261206-1';
+import {db, check} from './e2-data.js?v=assisted-20261206-1';
 export {db};
 const rpc = (name, args) => db.rpc(name, args).then(check).then(value => Array.isArray(value) ? value[0] : value);
 export async function who() {
@@ -33,5 +34,5 @@ export const recordSubmission = (a, params) => rpc('e2_record_finance_submission
 export const outcome = (a, params) => rpc('e2_record_finance_outcome', {target:a.id,expected_revision:a.revision,...params});
 export const selectOffer = (a, application, customer_instruction) => rpc('e2_select_finance_offer', {target:a.id,application_id:application.id,expected_application_revision:application.revision,expected_revision:a.revision,customer_instruction});
 export const saveInstitution = (institution, payload) => rpc('e2_save_finance_institution', {target:institution?.id || null,payload,expected_revision:institution?.revision || null});
-export const download = (source, path) => db.storage.from(source === 'intake' ? 'intake-documents' : 'loan-documents').download(path).then(check);
+export const download = (source, path) => downloadDocument(db,source,path);
 export const signOut = () => db.auth.signOut({scope:'local'}).then(check);

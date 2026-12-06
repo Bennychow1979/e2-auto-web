@@ -1,6 +1,6 @@
 import {t,localizedURL} from './i18n.mjs';
 import {flowTranslations} from './customer-flow-translations.mjs';
-import {privacyTranslations} from './customer-privacy-translations.mjs';
+import {privacyTranslations} from './customer-privacy-translations.mjs?v=assisted-privacy-20261206-1';
 import {customerTranslations} from './customer-translations.mjs?v=whatsapp-first-20261126';
 
 const supported=new Set(['en','ms','zh']);
