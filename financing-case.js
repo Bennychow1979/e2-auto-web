@@ -311,7 +311,7 @@ api?.db?.auth.onAuthStateChange((event, session)=>{
   else if(user && observedAuthUser !== undefined && observedAuthUser !== user.id) gate('Sign in with your staff account.');
 });
 window.addEventListener('beforeunload',event=>{if(user && (saving || hasUnsaved())){event.preventDefault();event.returnValue='';}});
-window.addEventListener('pagehide',()=>{epoch++;formBaselines.clear();preview.close();snapshot=null;main.replaceChildren();});
+window.addEventListener('pagehide',()=>{epoch++;saving=false;formBaselines.clear();preview.close();snapshot=null;main.replaceChildren();});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 if(!enabled){
   main.innerHTML=`<section class="financeIntro"><h1>Financing case tracking is not enabled yet.</h1><p>Continue using the existing staff application pages while setup is reviewed.</p><div class="financeActions"><a class="primary" href="intake-workspace.html">Customer intake ↗</a><a class="secondary" href="loans.html">Registered applications ↗</a></div></section>`;

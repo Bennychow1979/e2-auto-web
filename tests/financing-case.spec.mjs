@@ -189,6 +189,19 @@ test('unsaved guard: account change clears unsaved private inputs without reques
   expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(false);
 });
 
+test('unsaved guard: confirmed page exit during a save clears inputs and the pending leave warning',async({page})=>{
+  await install(page,{defer:['saveApplication']});
+  const draft=await fillDraft(page,'email');
+  await draft.getByRole('button').click();
+  await expect.poll(async()=> (await calls(page,'saveApplication')).length).toBe(1);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  await expect(page.locator('#financeMain')).toBeEmpty();
+  expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(false);
+  await release(page,'saveApplication');
+  await expect(page.locator('#financeMain')).toBeEmpty();
+  expect(await calls(page,'load')).toHaveLength(1);
+});
+
 test('case refresh: blocks stale assignment and repeated refresh until the new case arrives',async({page})=>{
   await install(page,{role:'office_admin',userId:ids.coordinator});
   const assign=form(page,'assign-admin');
