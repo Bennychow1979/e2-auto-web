@@ -20,6 +20,8 @@ const textArea = (name, title, value = '', extra = '') => `<label class="field">
 const check = (name, text, required = true, checked = false) => `<label class="checkRow"><input type="checkbox" name="${name}" ${required ? 'required' : ''} ${checked ? 'checked' : ''}><span>${esc(text)}</span></label>`;
 const options = (rows, value, key = 'id', display = 'name') => rows.map(row => `<option value="${esc(row[key])}" ${value === row[key] ? 'selected' : ''}>${esc(row[display])}</option>`).join('');
 function lock(value) {
+  // Saving followed by reloading shares one lock; preserve original disabled states.
+  if (value && busy) return;
   busy = value;
   if (value) main.querySelectorAll('button,input,textarea,select').forEach(el => {locked.set(el, el.disabled); el.disabled = true;});
   else {for (const [el, disabled] of locked) if (el.isConnected) el.disabled = disabled; locked.clear();}
@@ -36,7 +38,7 @@ function error(message) {
   target.textContent = message; target.focus(); target.scrollIntoView({block:'nearest'});
 }
 async function refresh(message = '') {
-  preview.close(); const run = ++epoch;
+  preview.close(); const run = ++epoch; lock(true);
   try {
     const result = await api.load(sourceKind, sourceId);
     if (run !== epoch || !user) return;
@@ -46,7 +48,7 @@ async function refresh(message = '') {
     snapshot = null;
     main.innerHTML = `<section class="financeIntro"><a href="${back}" class="backLink">← Applications</a><h1>Case unavailable.</h1><p>${esc(e.message || 'Could not load this case.')}</p><p>Access may have changed, or case tracking has not been activated in the database. Do not enter or submit an application until this is resolved.</p><button id="financeRetry" class="secondary">Check again</button></section>`;
     $('financeRetry').onclick = () => refresh();
-  }
+  } finally {if (run === epoch && user) lock(false);}
 }
 async function change(action, message = 'Saved. The case has been refreshed.') {
   if (busy || !user || !snapshot) return;
@@ -56,7 +58,7 @@ async function change(action, message = 'Saved. The case has been refreshed.') {
     if (run === epoch && user) await refresh(message);
   } catch (e) {
     if (run === epoch && user) error(e.message || 'Could not save. Review the error and refresh before retrying.');
-  } finally {if (user) lock(false);}
+  } finally {if (run === epoch && user) lock(false);}
 }
 function render(message = '') {
   const {source, files, workspace:w} = snapshot, c = w?.case;
