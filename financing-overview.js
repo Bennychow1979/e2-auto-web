@@ -1,0 +1,49 @@
+import {financingEnabled} from './financing-feature.mjs';
+import {esc} from './loan-ui.js';
+import {label} from './financing-core.mjs';
+import {createOverviewApi,PAGE_SIZE} from './financing-overview-data.mjs?v=1';
+const main=document.getElementById('overviewMain'),signOut=document.getElementById('overviewSignOut');
+let api,user,epoch=0,page=0,filter='all',search='';
+const date=v=>v?new Date(v).toLocaleString('en-MY'):'Not recorded';
+function gate(message){epoch++;user=null;signOut.hidden=true;main.innerHTML=`<h1>Financing overview</h1><p role="status">${esc(message)}</p><a href="portal.html">Staff sign in</a>`}
+function shell(){main.innerHTML=`<section class="overviewIntro"><span class="eyebrow">案件进度总览 · FINANCING</span><h1>Case assignment &amp; progress.</h1><p>查看待分派案件、负责人及各银行进度。<br>Only handed-over cases within your current access. Private drafts and cases awaiting handover are not included.</p></section><form id="overviewFilters" class="overviewFilters"><label>Assignment / 分派状态<select id="overviewFilter"><option value="all">All handed-over cases / 全部已交接</option><option value="unassigned">Waiting for Admin / 待分派</option><option value="assigned">Admin assigned / 已分派</option></select></label><label>Case name / 案件名称<input id="overviewSearch" maxlength="100" placeholder="Search case name" value="${esc(search)}"></label><button class="primary">Apply / 查询</button><button type="button" id="overviewRefresh" class="secondary">Refresh / 刷新</button></form><p id="overviewStatus" role="status" aria-live="polite"></p><div id="overviewRows"></div><nav class="overviewPaging" aria-label="Case pages"><button id="overviewPrevious" class="secondary">Previous</button><span id="overviewPage"></span><button id="overviewNext" class="secondary">Next</button></nav><p class="overviewHint">Open a case to assign or reassign its Submission Admin and record follow-up. Approval does not mean disbursement or vehicle delivery.</p>`;
+ document.getElementById('overviewFilter').value=filter;
+ document.getElementById('overviewFilters').onsubmit=e=>{e.preventDefault();filter=document.getElementById('overviewFilter').value;search=document.getElementById('overviewSearch').value.trim();page=0;void refresh()};
+ document.getElementById('overviewRefresh').onclick=()=>void refresh();
+ document.getElementById('overviewPrevious').onclick=()=>{if(page>0){page--;void refresh()}};
+ document.getElementById('overviewNext').onclick=()=>{page++;void refresh()};
+}
+function card(c,data){
+ const person=id=>{if(!id)return 'Not assigned / 未分派';const p=data.profiles.find(x=>x.user_id===id);return `${esc(p?.display_name||'Staff account')}<small>${esc(id)}</small>`};
+ const apps=data.applications.filter(a=>a.case_id===c.id);
+ const source=c.intake_id?'intake':'loan',id=c.intake_id||c.loan_id;
+ const url=`financing-case.html?source=${source}&amp;id=${encodeURIComponent(id)}`;
+ const assign=user.role==='super_admin'||user.is_dispatcher;
+ return `<article class="overviewCard"><span class="overviewBadge ${c.office_admin?'':'pending'}">${c.office_admin?'Admin assigned / 已分派':'Waiting for Admin / 待分派'}</span><h2>${esc(c.case_name)}</h2><p class="overviewMeta">${source==='intake'?'Customer intake':'Registered application'} · Handed over ${esc(date(c.handed_at))}</p><div class="overviewPeople"><p><strong>Salesman</strong><br>${person(c.salesperson)}</p><p><strong>Coordinator / 协调员</strong><br>${person(c.coordinator)}</p><p><strong>Office Admin</strong><br>${person(c.office_admin)}</p></div>${c.review_state!=='complete'?'<p class="overviewWarning">Salesman review required before further submissions / 需要 Salesman 重新检查资料</p>':''}<h3>Lender progress / 银行进度</h3>${apps.length?`<ul class="overviewBanks">${apps.map(a=>`<li><strong>${esc(a.institution_name)}</strong> · ${esc(a.status==='ready'?'Ready, not submitted':label(a.status))}<span class="overviewMeta"> · ${esc(date(a.updated_at))}</span>${a.status==='needs_information'&&a.missing_documents?.length?`<p>Missing / 待补：${esc(a.missing_documents.join('; '))}</p>`:''}</li>`).join('')}</ul>`:`<p>${data.partial?'Open case for lender records.':'No lender applications recorded yet / 尚未建立银行申请'}</p>`}<div class="overviewActions"><a class="primary" href="${url}${assign?'#assignment':''}">${assign?'Open & assign Admin / 打开并分派':'Open case / 打开案件'}</a></div></article>`;
+}
+async function refresh(){
+ const run=++epoch;
+ document.getElementById('overviewRows').replaceChildren();
+ document.getElementById('overviewStatus').textContent='Loading current cases…';
+ main.querySelectorAll('button').forEach(b=>b.disabled=true);
+ try{
+  const current=await api.who();if(run!==epoch)return;
+  if(user&&current.id!==user.id){gate('Account changed. Reload this page.');return}user=current;
+  const data=await api.list({filter,search,page});if(run!==epoch)return;
+  document.getElementById('overviewRows').innerHTML=data.cases.map(c=>card(c,data)).join('');
+  document.getElementById('overviewStatus').textContent=data.cases.length?`${data.count??'Unknown'} matching cases · Showing ${page*PAGE_SIZE+1}-${page*PAGE_SIZE+data.cases.length}${data.partial?' · Lender summary is incomplete. Open each case for its full current records.':''}`:'No handed-over cases match this filter / 没有符合条件的已交接案件';
+  document.getElementById('overviewPage').textContent=`Page ${page+1}`;
+  main.querySelectorAll('button').forEach(b=>b.disabled=false);
+  document.getElementById('overviewPrevious').disabled=page===0;
+  document.getElementById('overviewNext').disabled=data.count==null?data.cases.length<PAGE_SIZE:(page+1)*PAGE_SIZE>=data.count;
+ }catch(e){if(run!==epoch)return;gate(e.message||'Could not load cases. Reload to retry.');}
+}
+if(!financingEnabled())gate('Financing is not enabled.');
+else try{
+ const {db}=await import('./e2-data.js?v=overview-1');api=createOverviewApi(db);
+ api.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||user&&session?.user?.id!==user.id)gate('Sign in with your staff account.');});
+ const start=++epoch,current=await api.who();
+ if(start===epoch){user=current;signOut.hidden=false;shell();await refresh();}
+}catch(e){gate(e.message||'Staff access required.');}
+signOut.onclick=async()=>{gate('Signing out…');try{await api.signOut();gate('Signed out.')}catch{gate('Sign-out could not be confirmed. Reload and try again.')}};
+document.addEventListener('visibilitychange',()=>{if(!api||!user)return;if(document.hidden){epoch++;document.getElementById('overviewRows')?.replaceChildren();}else void refresh();});
