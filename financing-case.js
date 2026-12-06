@@ -60,11 +60,11 @@ async function change(action, message = 'Saved. The case has been refreshed.') {
 }
 function render(message = '') {
   const {source, files, workspace:w} = snapshot, c = w?.case;
-  const staff = w?.staff || [], applications = w?.applications || [], institutions = w?.institutions || [];
+  const staff = (w?.staff || []).map(p=>({...p,identity_name:`${p.display_name?.trim() || 'Staff account'} · ${p.user_id}`})), applications = w?.applications || [], institutions = w?.institutions || [];
   const person = id => staff.find(p => p.user_id === id)?.display_name || (id ? id : 'Not assigned');
   const sales = c && (user.role === 'super_admin' || c.salesperson === user.id && ['sales','admin'].includes(user.role));
   const office = c && (user.role === 'super_admin' || c.handed_at && c.office_admin === user.id && ['office_admin','admin'].includes(user.role));
-  const officeChoices = staff.filter(p => p.active !== false && ['super_admin','office_admin','admin'].includes(p.role)).map(p=>({...p,choice_name:p.display_name+' · '+(p.role==='office_admin'?'Submission Admin':p.role==='super_admin'?'Super Admin':'Inventory Admin')}));
+  const officeChoices = staff.filter(p => p.active !== false && ['super_admin','office_admin','admin'].includes(p.role)).map(p=>({...p,choice_name:p.identity_name+' · '+(p.role==='office_admin'?'Submission Admin':p.role==='super_admin'?'Super Admin':'Inventory Admin')}));
   const coordinators = officeChoices.filter(p=>p.is_dispatcher);
   const globalCoordinator = staff.some(p=>p.user_id===user.id && p.is_dispatcher && p.active!==false);
   const canAssign = c && c.handed_at && (user.role === 'super_admin' || globalCoordinator);
@@ -91,8 +91,8 @@ function render(message = '') {
       ${check('details','I have checked the customer details and vehicle.',false)}
       ${check('documents','I have opened and checked the required documents and statement months.',false)}
       <p class="financeHint">Both checks and no missing items are required to mark the case complete. Saving missing items does not notify the customer.${assisted?' Requested documents are added to the same application by the assigned Salesman.':sourceKind === 'intake' ? ' Guest supplemental uploads are not available; follow up directly and resolve the supported document path before handover.' : ''}</p><button class="secondary">Save completeness review</button></form></section>` : ''}
-    ${sales && ready && !c.handed_at ? `<section class="financeSection"><h2>2. Hand over to case coordinator.</h2><form data-action="handoff"><label class="field"><span>Receiving coordinator</span><select name="office" required><option value="">Choose the receiving coordinator</option>${options(coordinators,c.coordinator,'user_id','choice_name')}</select></label>${textArea('note','Handover note','','required')}${check('access','I confirm the case is complete. This coordinator will receive its details and documents, then assign the Submission Admin.')}<button class="primary">Hand over complete case →</button><p class="financeHint">${coordinators.length ? 'The coordinator receives the case and controls Admin assignment.' : 'No receiving coordinator is configured. Super Admin must verify the staff identity and enable the dispatcher capability before handover.'}</p></form></section>` : ''}
-    ${canAssign ? `<section class="financeSection" id="assignment"><h2>Assign the Submission Admin.</h2><p>Your coordinator capability covers all submitted loan cases. You can assign or reassign this Admin after Salesman handover. Submission actions belong to the assigned Admin.</p><form data-action="assign-admin" data-current-admin="${esc(c.office_admin || '')}"><label class="field"><span>Responsible Submission Admin</span><select name="office" required><option value="">Choose the Admin</option>${options(officeChoices,c.office_admin,'user_id','choice_name')}</select></label>${textArea('note','Assignment / reassignment reason','','required')}${check('access','Give this Admin access to the case and its documents. The previous Admin loses assigned-case access unless separately authorized as a global loan coordinator or Super Admin.')}<p class="financeHint" data-assignment-hint role="status"></p><button class="primary" disabled>Save Admin assignment</button></form></section>` : ''}
+    ${sales && ready && !c.handed_at ? `<section class="financeSection"><h2>2. Hand over to case coordinator.</h2><form data-action="handoff"><label class="field"><span>Receiving coordinator</span><select name="office" required><option value="">Choose the receiving coordinator</option>${options(coordinators,c.coordinator,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Handover note','','required')}${check('access','I confirm the case is complete. This coordinator will receive its details and documents, then assign the Submission Admin.')}<button class="primary">Hand over complete case →</button><p class="financeHint">${coordinators.length ? 'The coordinator receives the case and controls Admin assignment.' : 'No receiving coordinator is configured. Super Admin must verify the staff identity and enable the dispatcher capability before handover.'}</p></form></section>` : ''}
+    ${canAssign ? `<section class="financeSection" id="assignment"><h2>Assign the Submission Admin.</h2><p>Your coordinator capability covers all submitted loan cases. You can assign or reassign this Admin after Salesman handover. Submission actions belong to the assigned Admin.</p><form data-action="assign-admin" data-current-admin="${esc(c.office_admin || '')}"><label class="field"><span>Responsible Submission Admin</span><select name="office" required><option value="">Choose the Admin</option>${options(officeChoices,c.office_admin,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Assignment / reassignment reason','','required')}${check('access','Give this Admin access to the case and its documents. The previous Admin loses assigned-case access unless separately authorized as a global loan coordinator or Super Admin.')}<p class="financeHint" data-assignment-hint role="status"></p><button class="primary" disabled>Save Admin assignment</button></form></section>` : ''}
     ${c.handed_at && !c.office_admin ? `<p class="financeNotice">Awaiting ${esc(person(c.coordinator))} to assign the Submission Admin.</p>` : ''}
     <section class="financeSection"><h2>Bank & credit applications.</h2><p>Each institution has its own submission, reference, follow-up and offer. Approval is not disbursement or delivery.</p>
       ${applications.length?`<ul aria-label="Lender follow-up overview">${applications.map(a=>`<li><strong>${esc(a.institution_name||institutions.find(i=>i.id===a.institution_id)?.name||'Institution')}</strong> · ${esc(label(a.status))} · ${esc(person(a.assignee||c.office_admin))}${a.missing_documents?.length?` · Needs: ${esc(a.missing_documents.join('; '))}`:(a.status==='under_review'?' · Awaiting lender response':'')}</li>`).join('')}</ul>`:''}${!ready && c.handed_at ? '<p class="financeNotice">Customer details or files need Salesman review before further submissions.</p>' : ''}
@@ -103,6 +103,7 @@ function render(message = '') {
     <section class="financeSection"><h2>Customer documents.</h2><p>${files.length} available files · ${esc(source.applicant_type || 'Applicant type not set')}</p><ul>${checklist(source.applicant_type).map(item=>`<li>${esc(item.label)} · ${esc(categoryProgress(item, files))}</li>`).join('')}</ul><p class="financeHint">Open a file to preview or download it securely. For a lender portal, upload only the required downloaded files. For email, attach the selected files manually in the approved email tool.</p><ul class="financeFiles">${files.map(f=>`<li><span>${esc(f.filename)}<br><small>${esc(f.category)}${f.covered_months?.length ? ' · '+esc(f.covered_months.join(', ')) : ''}</small></span><button class="textButton" data-file="${esc(f.id)}">Preview / download</button></li>`).join('')}</ul></section>`;
   const assignmentForm=main.querySelector('form[data-action="assign-admin"]');
   if(assignmentForm) updateAssignmentChoice(assignmentForm);
+  main.querySelectorAll('[data-staff-identity]').forEach(hint=>updateStaffIdentity(hint.closest('form')));
   if(location.hash==='#assignment')$('assignment')?.scrollIntoView({block:'start'});
   $('financeRefresh').onclick=()=>{if(!busy)void refresh('Case refreshed. Review any changes before continuing.');};
   if ($('startFinance')) $('startFinance').onclick = () => change(()=>api.start(sourceKind,sourceId),'Case tracking started. Review completeness before handover.');
@@ -113,7 +114,7 @@ function applicationForm(a, {c, files, institutions, staff}) {
   return `<form data-action="save-application" data-id="${esc(a?.id || '')}"><div class="financeGrid">
     <label class="field"><span>Bank / credit company</span><select name="institution" required><option value="">Choose an institution</option>${options(choices,a?.institution_id)}</select></label>
     <label class="field"><span>Submission channel</span><select name="channel" required><option value="">Choose a confirmed channel</option><option value="portal" ${a?.channel === 'portal' ? 'selected' : ''}>Lender portal</option><option value="email" ${a?.channel === 'email' ? 'selected' : ''}>Email</option></select></label>
-    <label class="field"><span>Application assignee (tracking only)</span><select name="assignee" required>${options(assignees,a?.assignee || c.office_admin,'user_id','display_name')}</select></label>
+    <div class="full"><label class="field"><span>Application assignee (tracking only)</span><select name="assignee" required>${options(assignees,a?.assignee || c.office_admin,'user_id','identity_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p></div>
     ${field('subject','Email subject (email only)','text',a?.email_subject || '', 'maxlength="200"')}
     <div class="full">${textArea('body','Email message (email only)',a?.email_body || '', 'maxlength="5000"')}</div></div>
     <fieldset class="financeChecks"><legend>Documents for this institution</legend>${files.map(file=>check('attachment',file.filename,false,(a?.attachment_ids || []).includes(file.id)).replace('name="attachment"',`name="attachment" value="${esc(file.id)}"`)).join('')}<p class="financeHint">This saves a checklist. It does not attach or send files.</p></fieldset>
@@ -220,6 +221,13 @@ main.addEventListener('click', async event => {
   const file=snapshot.files.find(file=>file.id===button.dataset.file), run=epoch;
   if(file) void preview.open(file,()=>run===epoch&&!!user);
 });
+function updateStaffIdentity(form) {
+  const select=form.querySelector('select[name="office"],select[name="assignee"]');
+  const hint=form.querySelector('[data-staff-identity]');
+  if(hint && select) hint.textContent=select.value
+    ? 'Selected account / 所选账号：'+select.selectedOptions[0].textContent
+    : 'No staff selected / 尚未选择员工。';
+}
 function updateAssignmentChoice(form) {
   const selected=form.elements.namedItem('office').value;
   const unchanged=selected===form.dataset.currentAdmin;
@@ -230,8 +238,10 @@ function updateAssignmentChoice(form) {
     : 'Review the reason and confirm access before saving / 请填写原因并确认权限后保存。';
 }
 main.addEventListener('change', event => {
-  const form=event.target.closest('form[data-action="assign-admin"]');
-  if(form && !busy && event.target.name==='office') updateAssignmentChoice(form);
+  const form=event.target.closest('form[data-action]');
+  if(!form || busy || !['office','assignee'].includes(event.target.name)) return;
+  updateStaffIdentity(form);
+  if(form.dataset.action==='assign-admin') updateAssignmentChoice(form);
 });
 main.addEventListener('submit', event => {
   const form=event.target.closest('form[data-action]'); if(!form) return; event.preventDefault();

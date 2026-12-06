@@ -38,6 +38,79 @@ const test = base.extend({
 test.use({timezoneId: 'UTC', serviceWorkers: 'block'});
 
 const form = (page, action) => page.locator(`form[data-action="${action}"]`);
+
+async function duplicateStaffNames(page) {
+  await page.evaluate(() => {
+    const s=window.__financeFixture;
+    s.staff.forEach(p=>{p.display_name='Same Staff Name';});
+    s.staff.find(p=>p.user_id===s.ids.super).display_name='  ';
+  });
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('.financeMessage')).toContainText('Case refreshed');
+}
+
+for(const width of [390,1280]) test(`staff identity: duplicate-name assignment remains identifiable at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:844});
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  await duplicateStaffNames(page);
+  const assign=form(page,'assign-admin'), select=assign.getByRole('combobox',{name:'Responsible Submission Admin',exact:true});
+  await expect(select.locator(`option[value="${ids.office}"]`)).toContainText(`Same Staff Name · ${ids.office}`);
+  await expect(select.locator(`option[value="${ids.other}"]`)).toContainText(`Same Staff Name · ${ids.other}`);
+  await expect(select.locator(`option[value="${ids.super}"]`)).toContainText(`Staff account · ${ids.super}`);
+  await expect(assign.locator('[data-staff-identity]')).toContainText(ids.office);
+  await select.selectOption('');
+  await expect(assign.locator('[data-staff-identity]')).toContainText('尚未选择员工');
+  await select.selectOption(ids.other);
+  await expect(assign.locator('[data-staff-identity]')).toHaveText(`Selected account / 所选账号：Same Staff Name · ${ids.other} · Inventory Admin`);
+  expect(await calls(page,'assignAdmin')).toEqual([]);
+  await expectNoOverflow(page);
+  await assign.screenshot({path:`test-results/staff-identity-${width}.png`});
+  await assign.locator('[name="note"]').fill('Synthetic duplicate-name account checked.');
+  await assign.locator('[name="access"]').check();
+  await assign.getByRole('button').click();
+  await expect.poll(async()=> (await state(page)).financeCase.office_admin).toBe(ids.other);
+  expect((await calls(page,'assignAdmin'))[0].args[1]).toBe(ids.other);
+});
+
+test('staff identity: coordinator handover shows and sends the chosen account',async({page})=>{
+  await install(page,{role:'sales',handed:false,caseOverrides:{review_state:'complete',reviewed_content_revision:1}});
+  await duplicateStaffNames(page);
+  const handoff=form(page,'handoff');
+  await expect(handoff.locator('[data-staff-identity]')).toContainText('尚未选择员工');
+  await handoff.getByRole('combobox',{name:'Receiving coordinator',exact:true}).selectOption(ids.coordinator);
+  await expect(handoff.locator('[data-staff-identity]')).toContainText(`Same Staff Name · ${ids.coordinator}`);
+  await handoff.locator('[name="note"]').fill('Synthetic coordinator account checked.');
+  await handoff.locator('[name="access"]').check();
+  await handoff.getByRole('button').click();
+  await expect(handoff).toHaveCount(0);
+  expect((await calls(page,'handoff'))[0].args[1]).toBe(ids.coordinator);
+});
+
+test('staff identity: lender tracking owner is distinct and stored by account ID',async({page})=>{
+  await install(page);
+  await duplicateStaffNames(page);
+  const draft=await fillDraft(page,'portal');
+  const select=draft.getByRole('combobox',{name:'Application assignee (tracking only)',exact:true});
+  await select.selectOption(ids.other);
+  await expect(draft.locator('[data-staff-identity]')).toHaveText(`Selected account / 所选账号：Same Staff Name · ${ids.other}`);
+  await draft.getByRole('button',{name:'Create application draft',exact:true}).click();
+  await expect.poll(async()=> (await state(page)).applications.length).toBe(1);
+  expect((await state(page)).applications[0].assignee).toBe(ids.other);
+  expect((await state(page)).financeCase.office_admin).toBe(ids.office);
+});
+
+test('staff identity: account names remain literal text in choices and selected preview',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  const name='<img src=x onerror="window.staffInjected=true"> & Account';
+  await page.evaluate(({id,name})=>{window.__financeFixture.staff.find(p=>p.user_id===id).display_name=name;},{id:ids.other,name});
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('.financeMessage')).toContainText('Case refreshed');
+  const assign=form(page,'assign-admin');
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await expect(assign.locator('[data-staff-identity]')).toContainText(name);
+  await expect(assign.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.staffInjected)).toBeUndefined();
+});
 const card = (page, id) => page.locator(`#application-${id}`);
 const lenderHistory = (page, id) => card(page, id).locator('details[data-application-history]');
 
