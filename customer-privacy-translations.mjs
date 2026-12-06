@@ -1,5 +1,41 @@
 // Translation of the existing notice only; access rules and retention are unchanged.
 export const privacyTranslations={
+  "Guest links and staff-assisted enquiries": [
+    "Pautan tetamu dan pertanyaan dengan bantuan kakitangan",
+    "客户自行填写链接与员工代录入咨询"
+  ],
+  "When a Salesman enters details for you": [
+    "Apabila Salesman memasukkan butiran bagi pihak anda",
+    "由 Salesman 代你录入资料时"
+  ],
+  "Staff-assisted enquiry · Notice version 2026-12-04-sales-assisted": [
+    "Pertanyaan dengan bantuan kakitangan · Versi notis 2026-12-04-sales-assisted",
+    "员工代录入咨询 · 说明版本 2026-12-04-sales-assisted"
+  ],
+  "With your permission, an active E2 employee can enter the information you provide and upload your documents for financing follow-up. You do not need a customer account. The employee must record your permission before creating the private draft.": [
+    "Dengan kebenaran anda, kakitangan E2 yang aktif boleh memasukkan maklumat yang anda berikan dan memuat naik dokumen anda untuk susulan pembiayaan. Anda tidak memerlukan akaun pelanggan. Kakitangan mesti merekodkan kebenaran anda sebelum mencipta draf peribadi.",
+    "经你同意，有效的 E2 员工可代录入你提供的资料及上传文件，以跟进融资咨询。你无需建立顾客账号。员工必须先记录你的同意，才能建立私人草稿。"
+  ],
+  "Saved details and uploaded files are stored on E2’s server, not only in the open browser page. Before submission, only the active employee who created the draft can reopen it and its files through the website; other staff, including other Super Admins, cannot access that draft. The draft expires 7 days after creation.": [
+    "Butiran yang disimpan dan fail yang dimuat naik disimpan pada pelayan E2, bukan hanya dalam halaman pelayar yang terbuka. Sebelum penghantaran, hanya kakitangan aktif yang mencipta draf boleh membuka semula draf dan failnya melalui laman web; kakitangan lain, termasuk Super Admin lain, tidak boleh mengakses draf itu. Draf tamat tempoh 7 hari selepas dicipta.",
+    "已保存的资料和已上传的文件储存于 E2 服务器，不只保留在当前浏览器页面。提交前，仅建立草稿的有效员工可通过网站重新打开草稿及文件；其他员工，包括其他超级管理员，均无法访问该草稿。草稿在建立后 7 天到期。"
+  ],
+  "Expiry stops further use of the draft; it does not immediately delete the stored information. Only an expired, unsubmitted draft that has not been handed over, assigned or linked to a financing case becomes eligible for cleanup after a further 24 hours. E2 must separately authorise and run that cleanup; expiry does not trigger automatic deletion. Submitted cases are excluded from this draft cleanup.": [
+    "Tamat tempoh menghentikan penggunaan lanjut draf; maklumat yang disimpan tidak dipadam serta-merta. Hanya draf tamat tempoh yang belum dihantar, diserahkan, ditugaskan atau dipautkan kepada kes pembiayaan layak dibersihkan selepas 24 jam lagi. E2 mesti memberi kebenaran dan menjalankan pembersihan itu secara berasingan; tamat tempoh tidak mencetuskan pemadaman automatik. Kes yang telah dihantar dikecualikan daripada pembersihan draf ini.",
+    "到期后草稿不能继续使用，但服务器上的资料不会立即删除。只有已到期、未提交、未交接、未分配且未关联融资案件的草稿，才会在再过 24 小时后符合清理条件。E2 必须另行授权并执行清理；到期不会触发自动删除。已提交案件不属于此草稿清理范围。"
+  ],
+  "After the employee records the application, the responsible Salesman and E2 Super Admin can review the details and documents. After handover, authorised financing coordinators can access the case, including coordinators other than the person named in the handover. The assigned Loan Admin can also access it. Other staff do not gain access merely by having an E2 account.": [
+    "Selepas kakitangan merekodkan permohonan, Salesman yang bertanggungjawab dan Super Admin E2 boleh menyemak butiran serta dokumen. Selepas serahan, penyelaras pembiayaan yang diberi kuasa boleh mengakses kes, termasuk penyelaras selain individu yang dinamakan dalam serahan. Loan Admin yang ditugaskan juga boleh mengaksesnya. Kakitangan lain tidak mendapat akses hanya kerana mempunyai akaun E2.",
+    "员工记录申请后，负责的 Salesman 和 E2 超级管理员可查看资料及文件。交接后，获授权的融资协调员可访问案件，包括交接时指定接收人以外的协调员。获分配的 Loan Admin 也可访问。其他员工不会仅因拥有 E2 账号而获得权限。"
+  ],
+  "Separate bank or credit-company records track staff follow-up for the same case. Recording a draft, application or lender outcome on this website does not automatically send information or files to a bank. A website record does not itself approve a loan, release funds or hand over a vehicle.": [
+    "Rekod bank atau syarikat kredit yang berasingan menjejak susulan kakitangan bagi kes yang sama. Merekodkan draf, permohonan atau keputusan pembiaya di laman web ini tidak menghantar maklumat atau fail kepada bank secara automatik. Rekod laman web tidak dengan sendirinya meluluskan pinjaman, mengeluarkan dana atau menyerahkan kenderaan.",
+    "同一案件可分别记录各银行或信贷公司的跟进。网站上的草稿、申请或融资机构结果记录，不会自动向银行发送资料或文件。网站记录本身不代表批贷、放款或交车。"
+  ],
+  "When you complete a guest link yourself": [
+    "Apabila anda mengisi pautan tetamu sendiri",
+    "你通过客户链接自行填写时"
+  ],
   "We collect your name, email and mobile / WhatsApp number to create and manage your customer account and assist with your vehicle enquiries. You may also choose to provide your city, state, language, budget, preferred vehicle, purchase timing, payment preference and trade-in details. These extra fields are optional. You can browse vehicles without an account.": [
     "Kami mengumpul nama, e-mel dan nombor telefon bimbit / WhatsApp untuk mencipta dan mengurus akaun pelanggan serta membantu pertanyaan kenderaan. Anda juga boleh memberikan bandar, negeri, bahasa, bajet, kenderaan pilihan, masa pembelian, pilihan pembayaran dan butiran tukar beli. Medan tambahan ini adalah pilihan. Anda boleh melihat kenderaan tanpa akaun.",
     "我们收集你的姓名、电邮及手机／WhatsApp 号码，以建立和管理顾客账号，并协助车辆咨询。你也可选择提供城市、州属、语言、预算、心仪车辆、购车时间、付款偏好及旧车置换资料。这些额外字段属选填，无需账号也可浏览车辆。"
