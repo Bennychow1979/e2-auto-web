@@ -1,5 +1,23 @@
 # Rental instalment tracker
 
+## GFS alternate-bank acceptance (2026-12-07)
+
+An alternate bank with `alt.only` remains restricted to its listed plates.
+When `alt.only` is absent, matching alternate-bank account length and prefix
+are accepted as a second bank. Primary-bank validation remains unchanged.
+
+The code can deploy before the private settings change. To enable GFS CIMB,
+run the preflight SELECT in `scripts/ops/rental-gfs-cimb-settings.sql` against
+the intended production project and verify CIMB, 14 digits and prefix `9872`.
+Only then run its guarded update: it removes GFS `alt.only`, relabels it CIMB,
+and preserves all other settings and financier ordering. This is a one-off
+data operation, not a migration. It rechecks the rule under a row lock and
+uses existing revision/audit triggers. Repeated execution is a no-op.
+
+Synthetic desktop/mobile tests cover restricted legacy rules, unrestricted
+CIMB acceptance, Maybank acceptance and invalid length/prefix rejection.
+PGlite verifies the settings update, guards, audit and revision behavior.
+
 ## READY reservations and CARSOME reminders (2026-12-04)
 
 Active in-stock cars can now take a reservation whether their loan is pending

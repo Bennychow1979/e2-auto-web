@@ -365,7 +365,9 @@ function checkAccount(code, acc, plate){
   const d = (acc||'').replace(/\D/g,'');
   if (!d) return '户口号码空白 Account required';
   if (f.alt && f.alt.only && f.alt.only.includes(plate) && d.length === f.alt.acct_digits && f.alt.acct_prefixes.some(p => d.startsWith(p))) return '';
-  if (f.alt && d.length === f.alt.acct_digits && f.alt.acct_prefixes.some(p => d.startsWith(p))) return `${code} 现在只用 ${f.bank}，不再接受 ${f.alt.bank} 户口 · ${f.alt.bank} no longer accepted for ${code}`;
+  // alt.only = legacy bank kept for listed plates only; alt without only = second accepted bank.
+  if (f.alt && f.alt.only && d.length === f.alt.acct_digits && f.alt.acct_prefixes.some(p => d.startsWith(p))) return `${code} 现在只用 ${f.bank}，不再接受 ${f.alt.bank} 户口 · ${f.alt.bank} no longer accepted for ${code}`;
+  if (f.alt && !f.alt.only && d.length === f.alt.acct_digits && f.alt.acct_prefixes.some(p => d.startsWith(p))) return '';
   if (f.fixed_account && d !== f.fixed_account) return `${code} 固定户口是 ${f.fixed_account}`;
   if (f.acct_digits && d.length !== f.acct_digits) return `${code} 应为 ${f.acct_digits} 位，现在 ${d.length} 位`;
   if (f.acct_prefixes?.length && !f.acct_prefixes.some(p => d.startsWith(p))) return `${code} 户口开头应是 ${f.acct_prefixes.join('/')}`;

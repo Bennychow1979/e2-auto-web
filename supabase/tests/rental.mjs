@@ -261,4 +261,28 @@ assert.equal(audit.length,3);assert.equal(audit[0].old.data.payments[1].void,und
 console.log('PASS voided instalments excluded from SQL totals, legacy paid count preserved, edits do not change counts, stale writes blocked, immutable audit and invoker view retained');
 }
 
+// Exercise the one-off settings operation with real revision/audit triggers.
+{
+ await db.exec('reset role');
+ const operation=await readFile(new URL('../../scripts/ops/rental-gfs-cimb-settings.sql',import.meta.url),'utf8');
+ const gfs={code:'GFS',bank:'MBB',acct_digits:12,acct_prefixes:['5005'],alt:{bank:'CIMB',label:'Legacy CIMB',acct_digits:14,acct_prefixes:['9872'],only:['SYNTHETIC1']}};
+ const original={agents:['SYNTHETIC AGENT'],partners:['SYNTHETIC PARTNER'],financiers:[{code:'OTHER',bank:'OTHER'},gfs,{code:'LAST',bank:'LAST'}]};
+ const settingsRow=async()=> (await q("select data,revision from rental_settings where id='lists'"))[0];
+ const auditCount=async()=> Number((await q("select count(*) n from rental_audit where tbl='rental_settings' and row_id='lists'"))[0].n);
+ await db.query("update rental_settings set data=$1 where id='lists'",[original]);
+ const before=await settingsRow(),count=await auditCount();await db.exec(operation);
+ const expected=structuredClone(original);delete expected.financiers[1].alt.only;expected.financiers[1].alt.label='CIMB';
+ assert.deepEqual((await settingsRow()).data,expected);assert.equal(Number((await settingsRow()).revision),Number(before.revision)+1);assert.equal(await auditCount(),count+1);
+ await db.exec(operation);assert.equal(await auditCount(),count+1);assert.equal(Number((await settingsRow()).revision),Number(before.revision)+1);
+ await as('super_admin');await assert.rejects(()=>save('settings','lists',original,before.revision),/Record changed/);await db.exec('reset role');
+ for(const patch of [{bank:'OTHER'},{acct_digits:12},{acct_prefixes:['9999']},{acct_prefixes:'9872'}]){
+  const invalid=structuredClone(original);Object.assign(invalid.financiers[1].alt,patch);
+  await db.query("update rental_settings set data=$1 where id='lists'",[invalid]);
+  const snapshot=await settingsRow(),audits=await auditCount();await assert.rejects(()=>db.exec(operation),/must be 14 digits/);
+  assert.deepEqual(await settingsRow(),snapshot);assert.equal(await auditCount(),audits);
+ }
+ const duplicate={...original,financiers:[gfs,gfs]};await db.query("update rental_settings set data=$1 where id='lists'",[duplicate]);
+ await assert.rejects(()=>db.exec(operation),/exactly one/);
+ console.log('PASS guarded GFS settings update: exact scope/order, revision and audit, stale write rejection, idempotence and fail-closed rule checks');
+}
 await db.close();
