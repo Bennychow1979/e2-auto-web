@@ -1,7 +1,7 @@
 // Execute real page/data modules with a synthetic DOM and auth/storage transport.
 // No network, browser engine or hosted Supabase. Run with --experimental-vm-modules.
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const root=process.cwd(),stored=new Map(),clients=[];let checks=0,active=true;
+const root=process.cwd(),stored=new Map(),clients=[];let checks=0,active=true,role='sales';
 const check=(v,n)=>{assert(v,n);checks++;console.log('PASS '+n)};
 const user={id:'00000000-0000-4000-8000-000000000011'};
 const memory=()=>({getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)});
@@ -14,7 +14,7 @@ function createClient(url,key,{auth:options}){
  signInWithPassword:async()=>{client.session={user};if(options.persistSession)stored.set(options.storageKey,JSON.stringify(client.session));return result({session:client.session})},
  signOut:async({scope})=>{assert.equal(scope,'local');stored.delete(options.storageKey);broadcast('SIGNED_OUT',null);return result(null)}};
  client.from=table=>{const query={select(){return query},eq(){return query},order(){return query},range(){return query},limit(){return query},
- single:async()=>result({role:'sales',active}),then:(resolve,reject)=>Promise.resolve(result([])).then(resolve,reject)};return query};
+ single:async()=>result({role,active}),then:(resolve,reject)=>Promise.resolve(result([])).then(resolve,reject)};return query};
  client.rpc=async name=>result(name==='e2_finance_is_dispatcher'?false:[]);
  client.storage={from:()=>({})};return client;
 }
@@ -41,12 +41,15 @@ async function page(route,entry){
  await m.evaluate();return {elements,location,modules,client:clients.at(-1),element};
 }
 (async()=>{
+ for(const staffRole of ['sales','office_admin']){
+ role=staffRole;active=true;stored.clear();clients.length=0;
  // Real e2-data configuration creates/persists the synthetic staff session.
  const login=await page('/portal.html','e2-data.js');await login.client.auth.signInWithPassword({email:'sales-a@example.test',password:'synthetic-only'});
  const workspace=await page('/intake-workspace.html','intake-workspace.js');
  const html=workspace.element('intakeWorkspace').innerHTML;
+ check(html.includes('id="createIntake"')===(staffRole==='sales'),staffRole+' retains its original public-invitation capability');
  const route=html.match(/href="([^"]+)"[^>]*>Upload for a customer/)[1];
- check(route==='staff-assisted-intake.html','Actual rendered Customer intake entry links to assisted page');
+ check(route==='staff-assisted-intake.html',staffRole+' real Customer intake entry links to assisted page');
  const document=fs.readFileSync(route,'utf8'),entry=document.match(/type="module" src="([^"]+)"/)[1];
  const assisted=await page('/'+route,entry);
  check(assisted.element('assistedIntake').innerHTML.includes('Start for a customer'),'Following real entry renders authenticated assisted page');
@@ -65,5 +68,12 @@ async function page(route,entry){
  await login.client.auth.signInWithPassword({});active=false;
  const revoked=await page('/'+route,entry);
  check(revoked.element('assistedIntake').innerHTML.includes('Staff intake access required'),'Reload rechecks active membership');
+ }
+ for(const deniedRole of ['account','customer','partner']){
+ role=deniedRole;active=true;stored.clear();clients.length=0;
+ const login=await page('/portal.html','e2-data.js');await login.client.auth.signInWithPassword({});
+ const denied=await page('/staff-assisted-intake.html','staff-assisted-intake.js');
+ check(!denied.element('assistedIntake').innerHTML.includes('Start for a customer'),deniedRole+' cannot enter assisted application');
+ }
  console.log(JSON.stringify({passed:true,assertions:checks,scope:'real page modules, synthetic DOM/Auth transport; not browser/hosted proof'}));
 })().catch(e=>{console.error(e);process.exitCode=1});

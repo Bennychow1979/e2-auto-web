@@ -39,6 +39,34 @@ test.use({timezoneId: 'UTC', serviceWorkers: 'block'});
 
 const form = (page, action) => page.locator(`form[data-action="${action}"]`);
 
+test('Office assisted owner reviews and hands to coordinator without bank or assignment powers', async ({page}) => {
+  await install(page,{role:'office_admin',handed:false,assigned:false,sourceOverrides:{source:'sales_assisted',salesperson:ids.office},caseOverrides:{salesperson:ids.office}});
+  const review=form(page,'review');
+  await review.locator('[name="note"]').fill('Fictional Office owner checked customer information and required documents.');
+  await review.locator('[name="details"]').check();
+  await review.locator('[name="documents"]').check();
+  await review.getByRole('button',{name:'Save completeness review'}).click();
+  await expect(form(page,'handoff')).toBeVisible();
+  await expect(form(page,'assign-admin')).toHaveCount(0);
+  const handoff=form(page,'handoff');
+  await handoff.locator('[name="office"]').selectOption(ids.coordinator);
+  await handoff.locator('[name="note"]').fill('Fictional complete application handed to coordinator for assignment.');
+  await handoff.locator('[name="access"]').check();
+  await handoff.getByRole('button',{name:'Hand over complete case'}).click();
+  await expect(form(page,'handoff')).toHaveCount(0);
+  expect(await calls(page,'handoff')).toHaveLength(1);
+  await expect(form(page,'assign-admin')).toHaveCount(0);
+  expect(await calls(page,'saveApplication')).toHaveLength(0);
+  await expectNoOverflow(page);
+});
+
+for(const source of ['staff','aira'])test(`Office assisted permission does not enable owner review for ${source}`,async({page})=>{
+  await install(page,{role:'office_admin',handed:false,assigned:false,sourceOverrides:{source,salesperson:ids.office},caseOverrides:{salesperson:ids.office}});
+  await expect(form(page,'review')).toHaveCount(0);
+  await expect(form(page,'handoff')).toHaveCount(0);
+  await expect(form(page,'assign-admin')).toHaveCount(0);
+});
+
 async function answerDiscard(page, action, accept, type='confirm') {
   const pending=page.waitForEvent('dialog');
   const operation=action();
