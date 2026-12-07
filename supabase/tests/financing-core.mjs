@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {uuid, items, portalURL, emailAddress, isoDateTime, offerNumber, emailReviewText} from '../../financing-core.mjs';
+import {uuid, items, portalURL, emailAddress, isoDateTime, offerNumber, emailReviewText, staffMissingItems, isSystemMissingItem} from '../../financing-core.mjs';
 assert.equal(uuid('11111111-1111-4111-8111-111111111111'), true);
 assert.equal(uuid('<script>'), false);
 assert.deepEqual(items(' IC front\n\nIC front\r\nPayslip'), ['IC front', 'Payslip']);
@@ -14,4 +14,8 @@ assert.equal(offerNumber('', 'amount', 1e8), null);
 assert.throws(() => offerNumber(-1, 'amount', 1e8));
 const review = emailReviewText({email_to:'loan@example.test',email_subject:'Review only',email_body:'Please review.',attachment_ids:['one']}, {}, [{id:'one',filename:'synthetic.pdf'}, {id:'two',filename:'excluded.pdf'}]);
 assert.match(review, /synthetic.pdf/); assert.doesNotMatch(review, /excluded.pdf/); assert.match(review, /does not send email or attach files/);
+// Review form must not resend system-generated items (they caused a review loop).
+assert.deepEqual(staffMissingItems(['Source documents changed. Repeat the Salesman and submission checks.','Stored document changed. Repeat the Salesman and submission checks.','Customer details, vehicle, assignment or requested information changed. Repeat the Salesman check.','Choose a vehicle','Choose applicant type','ic_back: ready file required','bank_statement: 3 distinct recent months required','Finish or remove incomplete staff uploads','Salesman must confirm customer details and document readability/completeness','Customer to resend latest payslip']),['Customer to resend latest payslip']);
+assert.equal(isSystemMissingItem('Customer says documents changed'),false);
+assert.deepEqual(staffMissingItems(null),[]);
 console.log('PASS financing presentation and safe submission helpers');

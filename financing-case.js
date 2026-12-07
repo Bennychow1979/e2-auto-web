@@ -5,7 +5,7 @@ const api=enabled?await import('./financing-data.js?v=followup-1'):null;
 import {esc, rm} from './loan-ui.js';
 import {checklist, categoryProgress} from './document-fields.js';
 import {createDocumentPreview} from './document-preview.js?v=pdf-preview-1';
-import {uuid, label, items, portalURL, emailAddress, localDateTime, isoDateTime, offerNumber, emailReviewText} from './financing-core.mjs';
+import {uuid, label, items, staffMissingItems, isSystemMissingItem, portalURL, emailAddress, localDateTime, isoDateTime, offerNumber, emailReviewText} from './financing-core.mjs?v=review-missing-1';
 
 const $ = id => document.getElementById(id), main = $('financeMain');
 const params = new URLSearchParams(location.search), sourceKind = params.get('source'), sourceId = params.get('id');
@@ -108,7 +108,8 @@ function render(message = '') {
     ${canSupplement ? `<p><a class="secondary" href="staff-assisted-intake.html?add=${encodeURIComponent(source.id)}">Upload requested files for this customer →</a></p>` : ''}
     ${c.missing_items?.length ? `<section class="financeSection"><h2>Items to follow up.</h2><ul>${c.missing_items.map(item => `<li>${esc(item)}</li>`).join('')}</ul><p>This is an internal request record. Contact the customer through your approved channel; no message has been sent automatically.  ${assisted?'Use the same staff application for requested files.':sourceKind === 'intake' ? 'Salesman follow-up is required: this guest invitation cannot reopen the submitted case or upload extra files. A separate secure supplemental-upload process is not part of this version.' : 'The registered customer can use their existing application and document pages when information is requested.'}</p></section>` : ''}
     ${sales ? `<section class="financeSection"><h2>1. Salesman completeness review.</h2><p>Review the customer details in the original application and every required document below. Record missing items before handover. Upload counts do not verify authenticity or legibility.</p><form data-action="review">
-      ${textArea('missing','Missing items, one per line', (c.missing_items || []).join('\n'), 'maxlength="6000"')}
+      ${textArea('missing','Missing items, one per line', staffMissingItems(c.missing_items).join('\n'), 'maxlength="6000"')}
+      ${(c.missing_items || []).some(isSystemMissingItem) ? '<p class="financeHint">System items such as changed documents, vehicle or required files are rechecked automatically when you save. Do not type them here. / 系统项目（文件变更、选车、必需文件）保存时会自动重新检查，不用填在这里。</p>' : ''}
       ${textArea('note','Review / customer follow-up note', c.review_note, 'required')}
       ${check('details','I have checked the customer details and vehicle.',false)}
       ${check('documents','I have opened and checked the required documents and statement months.',false)}
