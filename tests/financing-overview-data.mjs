@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createOverviewApi} from '../financing-overview-data.mjs';
 function fixture(results={}){
- const calls=[];const db={auth:{getUser:async()=>({data:{user:{id:'staff'}}}),signOut:async()=>({})},rpc:async name=>{calls.push(['rpc',name]);return {data:false}},from(table){const ops=[];calls.push([table,ops]);const q={then(resolve,reject){return Promise.resolve(results[table]??{data:[],count:0}).then(resolve,reject)}};for(const op of ['select','eq','single','not','is','ilike','order','range','in','limit'])q[op]=(...args)=>{ops.push([op,...args]);return q};return q}};return {db,calls,api:createOverviewApi(db)};
+ const calls=[];const db={auth:{getUser:async()=>({data:{user:{id:'staff'}}}),signOut:async()=>({})},rpc:async name=>{calls.push(['rpc',name]);return {data:false}},from(table){const ops=[];calls.push([table,ops]);const q={then(resolve,reject){const result=results[table];return Promise.resolve(typeof result==='function'?result(ops):result??{data:[],count:0}).then(resolve,reject)}};for(const op of ['select','eq','single','not','is','ilike','order','range','in','limit','or'])q[op]=(...args)=>{ops.push([op,...args]);return q};return q}};return {db,calls,api:createOverviewApi(db)};
 }
 test('inactive, non-staff and missing membership are rejected before overview access',async()=>{
  for(const member of [null,{active:false,role:'super_admin'},{active:true,role:'customer'}]){
@@ -26,7 +26,47 @@ test('errors fail closed instead of returning an empty successful dashboard',asy
  const f=fixture({finance_cases:{data:[{id:'case1'}],count:1},finance_applications:{error:Error('revoked')}});await assert.rejects(f.api.list(),/revoked/);
 });
 test('invalid filters and page offsets never issue queries',async()=>{
- const {api,calls}=fixture();for(const options of [{filter:'guessed'},{progress:'guessed'},{progress:'approved,withdrawn'},{page:-1},{page:1.5}])await assert.rejects(api.list(options));assert.equal(calls.length,0);
+ const {api,calls}=fixture();for(const options of [{task:'guessed'},{task:'unassigned,all'},{filter:'guessed'},{progress:'guessed'},{progress:'approved,withdrawn'},{page:-1},{page:1.5}])await assert.rejects(api.list(options));assert.equal(calls.length,0);
+});
+
+test('missing-document queue includes Salesman OR bank requests before pagination, preserving bankless cases',async()=>{
+ const {api,calls}=fixture();await api.list({task:'needs_information',page:2});
+ const ops=calls[0][1];
+ assert(ops[0][1].includes('missing_items'));
+ assert(ops[0][1].includes('task_applications:finance_applications!finance_applications_case_id_fkey()'));
+ assert(!ops[0][1].includes('!inner'));
+ assert.deepEqual(ops.find(x=>x[0]==='eq'),['eq','task_applications.status','needs_information']);
+ assert.deepEqual(ops.find(x=>x[0]==='or'),['or','review_state.eq.needs_information,task_applications.not.is.null']);
+ assert.deepEqual(ops.at(-1),['range',40,59]);
+});
+
+test('awaiting reply uses only submitted or under-review banks and combines safely with existing filters',async()=>{
+ const {api,calls}=fixture();await api.list({task:'awaiting_lender',progress:'needs_information',filter:'assigned',search:'A_%',page:1});
+ const ops=calls[0][1];
+ assert(ops[0][1].includes('matching_applications:finance_applications!finance_applications_case_id_fkey!inner(id)'));
+ assert(ops[0][1].includes('task_applications:finance_applications!finance_applications_case_id_fkey()'));
+ assert.deepEqual(ops.find(x=>x[0]==='in'),['in','task_applications.status',['submitted','under_review']]);
+ assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','task_applications','is',null])));
+ assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','office_admin','is',null])));
+ assert.deepEqual(ops.find(x=>x[0]==='ilike'),['ilike','case_name','%A\\_\\%%']);
+ assert.deepEqual(ops.at(-1),['range',20,39]);
+});
+
+test('queue totals use exact parent counts, not visible-page length or bank-row totals',async()=>{
+ const {api,calls}=fixture({finance_cases:ops=>({data:null,count:ops.some(x=>x[0]==='or')?8:ops.some(x=>x[0]==='in')?31:ops.some(x=>x[0]==='is')?26:65})});
+ assert.deepEqual(await api.totals(),{all:65,unassigned:26,needs_information:8,awaiting_lender:31});
+ assert.equal(calls.length,4);
+ for(const [table,ops] of calls){
+  assert.equal(table,'finance_cases');assert.deepEqual(ops[0][2],{head:true,count:'exact'});
+  assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','handed_at','is',null])));
+  assert(!ops.some(x=>['range','limit','ilike'].includes(x[0])));
+ }
+});
+
+test('queue count failure or unknown count is not disguised as zero',async()=>{
+ for(const result of [{error:Error('revoked')},{data:null,count:null},{data:null,count:-1}]){
+  const {api}=fixture({finance_cases:result});await assert.rejects(api.totals());
+ }
 });
 
 test('every supported lender state filters parent cases before exact counting and pagination using the case FK',async()=>{

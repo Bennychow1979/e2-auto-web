@@ -7,6 +7,8 @@ const fs=require('node:fs');const assert=require('node:assert/strict');const {ra
  const scalar=async(sql,args=[])=>Object.values(await row(sql,args))[0];
  // Parent-row semantics used by the overview's PostgREST inner embed.
  const progressCases=async status=>(await db.query('select c.id from public.finance_cases c where c.handed_at is not null and exists (select 1 from public.finance_applications a where a.case_id=c.id and a.status=$1) order by c.handed_at desc,c.id limit 20',[status])).rows.map(c=>c.id);
+ const taskConditions={all:'true',unassigned:'c.office_admin is null',needs_information:"(c.review_state='needs_information' or exists (select 1 from public.finance_applications a where a.case_id=c.id and a.status='needs_information'))",awaiting_lender:"exists (select 1 from public.finance_applications a where a.case_id=c.id and a.status in ('submitted','under_review'))"};
+ const taskCases=async task=>(await db.query('select c.id from public.finance_cases c where c.handed_at is not null and '+taskConditions[task]+' order by c.handed_at desc,c.id')).rows.map(c=>c.id);
  const fail=async(sql,args,label,pattern)=>{await assert.rejects(db.query(sql,args),pattern);passed++;console.log('PASS '+label)};
  await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;
  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
@@ -138,10 +140,29 @@ const fs=require('node:fs');const assert=require('node:assert/strict');const {ra
  check((await progressCases('needs_information')).includes(c.id),true,'Lender missing-information filter includes the authorized case');
  check((await progressCases('submitted')).includes(c.id),true,'Independent submitted bank also matches the same case');
  check((await progressCases('approved')).includes(c.id),false,'Unapproved case is not returned by approval filter');
+ check((await taskCases('needs_information')).includes(c.id),true,'Bank missing-document request enters the task queue');
+ check((await taskCases('awaiting_lender')).includes(c.id),true,'Another submitted bank puts the same case in waiting-for-reply tasks');
+ // Temporary synthetic variations exercise the same predicates under actual RLS.
+ await db.exec('begin');await root();
+ await db.query("update public.finance_cases set review_state='needs_information',missing_items=array['Synthetic Salesman missing item'],office_admin=null where id=$1",[g.id]);
+ await db.query("update public.finance_applications set status='under_review',missing_documents='{}' where id=$1",[a.id]);
+ await as(admin);
+ check((await taskCases('all')).includes(otherCase.id),false,'Global task queues exclude cases awaiting Salesman handover');
+ check((await taskCases('unassigned')).includes(g.id),true,'Coordinator task queue includes handed-over case awaiting Admin');
+ check((await taskCases('needs_information')).includes(g.id),true,'Salesman-only missing case is included without any bank rows');
+ check((await taskCases('needs_information')).includes(c.id),false,'Resolved bank request leaves missing queue without borrowing other case requests');
+ check((await taskCases('awaiting_lender')).filter(id=>id===c.id).length,1,'Submitted and under-review banks count as one waiting case');
+ await as(office);
+ check((await taskCases('unassigned')).includes(g.id),false,'Former assigned Admin cannot discover newly unassigned case via totals');
+ check((await taskCases('needs_information')).includes(g.id),false,'Case-level OR cannot bypass current case RLS');
+ await as(sales2);
+ for(const task of Object.keys(taskConditions))check(await taskCases(task),[],'Unrelated Salesman cannot discover handed-over '+task+' tasks');
+ await db.exec('rollback');await as(office);
  await rejected(()=>outcome(a,'approved',{amount:-1}),'Negative approval amount rejected');await rejected(()=>outcome(a,'approved',{rate:101}),'Out-of-range approval rate rejected');await rejected(()=>outcome(a,'approved',{months:121}),'Out-of-range approval tenure rejected');await rejected(()=>outcome(a,'approved',{amount:null}),'Approved offer requires amount');await rejected(()=>outcome(a,'approved',{missing:['Unresolved']}),'Approved offer cannot hide unresolved documents');
  a=await outcome(a);portal=await outcome(portal,'approved',{amount:42000,rate:3.75,months:72});c=await getCase(c.id);
  check((await progressCases('approved')).filter(id=>id===c.id).length,1,'Two matching bank approvals count as one parent case');
  check((await progressCases('needs_information')).includes(c.id),false,'Resolved missing-information status no longer matches');
+ check((await taskCases('awaiting_lender')).includes(c.id),false,'Approved banks and remaining draft do not count as waiting for reply');
  const oldOffer=a;a=await outcome(a,'approved',{amount:39500});await rejected(()=>choose(c,a,undefined,oldOffer.revision),'Stale offer revision cannot record a different set of terms');await rejected(()=>choose(c,a,''),'Customer selection requires documented customer instruction');
  await rejected(()=>choose(otherCase,a),'Customer choice cannot cross cases');c=await choose(c,a);check(c.selected_application_id,a.id,'Customer-selected approved offer recorded on case');check((await getApp(portal.id)).status,'approved','Selecting one offer preserves the independent alternative');await rejected(()=>outcome(a,'rejected'),'Selected offer terms/outcome are locked');
  check(await scalar("select count(*)::int from public.finance_events where application_id=$1 and event='actual_submission_recorded'",[a.id]),1,'Exactly one immutable actual-submission audit record');await fail("update public.finance_events set note='Tampered'",[],'Confirmation audit cannot be edited');
@@ -154,6 +175,7 @@ const fs=require('node:fs');const assert=require('node:assert/strict');const {ra
  await as(admin);c=await row('select * from public.e2_assign_finance_admin($1,$2,$3,$4)',[c.id,office2,'Synthetic reassignment to another submission Admin',c.revision]);g=await row('select * from public.e2_assign_finance_admin($1,$2,$3,$4)',[g.id,office2,'Synthetic guest reassignment',g.revision]);
  await as(office);check(await scalar('select count(*)::int from public.finance_cases'),0,'Former Admin loses case access immediately on reassignment');check(await scalar('select count(*)::int from public.loan_applications'),0,'Former Admin loses registered source access');check(await scalar('select count(*)::int from public.intake_submissions'),0,'Former Admin loses guest source access');check(await scalar("select count(*)::int from storage.objects where bucket_id in ('loan-documents','intake-documents')"),0,'Former Admin loses both sources private downloads');await rejected(()=>outcome(portal),'Former Admin cannot update previously assigned applications');
  check(await progressCases('approved'),[],'Lender filtering cannot restore a former Admin access after reassignment');
+ for(const task of Object.keys(taskConditions))check(await taskCases(task),[],'Reassignment revokes previous Admin '+task+' task visibility');
  await as(office2);check(await scalar('select count(*)::int from public.finance_cases'),3,'Assigned Admin with global capability still sees all submitted cases');
  await as(owner);await row('select * from public.e2_configure_finance_dispatcher($1,false,1)',[office2]);
  await as(office2);check(await scalar('select count(*)::int from public.finance_cases'),2,'Capability revocation leaves only authorized assigned Admin cases');check(await scalar('select count(*)::int from public.loan_applications'),1,'Capability revocation removes unassigned registered source reads');check(await scalar("select count(*)::int from storage.objects where bucket_id='loan-documents'"),6,'Capability revocation preserves only assigned registered downloads');
