@@ -82,7 +82,7 @@ export function intakeDataMock() {
     export const who = async () => ({id: ${JSON.stringify(staffId)}, role: 'office_admin'});
     export const list = async offset => offset ? [] : [${JSON.stringify(intakeApplication)}];
     export const detail = async () => ({app: ${JSON.stringify(intakeApplication)}, files: ${JSON.stringify(files)}, events: []});
-    export const cars = async () => [], office = async () => [], links = async () => [];
+    export const cars = async () => [], assistedCars = async () => [], office = async () => [], links = async () => [];
     export const download = path => window.__previewFixture.download(path);
     export const signOut = async () => { window.__previewFixture.auth('SIGNED_OUT', null); };
     ${readonly}
