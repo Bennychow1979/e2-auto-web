@@ -21,6 +21,7 @@ const server=createServer(async(req,res)=>{
   export const check=v=>{if(v.error)throw Error(v.error);return v.data};
   export const who=()=>call('who').then(check);
   export const cars=()=>call('cars').then(check);
+  export const assistedCars=()=>call('cars').then(check);
   export const office=async()=>[];export const links=async()=>[];export const list=async()=>[];export const download=async()=>new Blob();
   export const db={rpc:call,auth:{onAuthStateChange(){}},storage:{from(){return {
   upload:(p,f,o)=>call('upload',{p,size:f.size,mime:o.contentType,upsert:o.upsert}),remove:p=>call('remove-storage',{p})

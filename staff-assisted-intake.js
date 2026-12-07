@@ -1,4 +1,4 @@
-import {who, cars, db, check, download} from './intake-staff-data.js?v=assisted-20261206-1';
+import {who, assistedCars, db, check, download} from './intake-staff-data.js?v=assisted-vehicle-1';
 import {sections, missing} from './intake-fields.js';
 import {steps, submissionDetails, visibleField} from './loan-fields.js';
 import {esc, renderField} from './loan-ui.js';
@@ -12,6 +12,11 @@ const rpc=(name,args={})=>db.rpc(name,args).then(check);
 const action=(id,operation,payload={})=>rpc('e2_staff_intake_action',{target:id,operation,payload});
 const label=c=>[c.plate,c.year,c.name??[c.brand,c.model].join(' '),c.variant].filter(Boolean).join(' · ');
 const button=(s,cls='primary')=>'<button class="'+cls+'">'+s+'</button>';
+// Vehicle may stay undecided; reserved and sold published stock can be chosen too.
+const vehicleOptions=(stock,selected='')=>'<option value="">Not decided yet / 尚未决定</option>'+['Available','Reserved','Sold'].map(status=>{
+ const rows=stock.filter(c=>c.stock_status===status);
+ return rows.length?`<optgroup label="${esc(status)}">${rows.map(c=>`<option value="${esc(c.id)}" ${c.id===selected?'selected':''}>${esc(label(c))}</option>`).join('')}</optgroup>`:'';
+}).join('');
 const banner='<p><a class="backLink" href="intake-workspace.html">← Customer intake</a></p>';
 const note='<p id="assistedStatus" class="intakeHint" role="status" aria-live="polite"></p>';
 let busy=false, draft=null, details={}, dirty=false, staff,supplement=false;
@@ -35,11 +40,12 @@ function renderGate(s){closePreview();main.innerHTML=banner+'<h1>Staff-assisted 
 const pendingKey=u=>'e2-assisted-request-'+u.id;
 async function home(){
  closePreview();
- const [stock,list]=await Promise.all([cars(),rpc('e2_staff_intake_drafts')]);
+ const [stock,list]=await Promise.all([assistedCars(),rpc('e2_staff_intake_drafts')]);
  draft=null; details={};dirty=false;supplement=false;
  main.innerHTML=banner+`<section class="wizardBody"><h1>Start for a customer</h1>
  <p>No customer account required. Only enter information provided by the customer. This is internal intake, not a bank submission.</p>
- <form id="assistedStart"><label class="field"><span>Vehicle</span><select name="vehicle" required><option value="">Choose available vehicle</option>${stock.map(c=>`<option value="${esc(c.id)}">${esc(label(c))}</option>`).join('')}</select></label>
+ <form id="assistedStart"><label class="field"><span>Vehicle</span><select name="vehicle">${vehicleOptions(stock)}</select></label>
+ <p class="intakeHint">Not decided yet is fine. Choose the car later in this draft, or in Customer intake before handover. Available, reserved and sold cars are listed.</p>
  <label class="field"><span>Applicant type</span><select name="kind" required><option value="">Choose one</option>${applicantTypes.map(([id,text])=>`<option value="${esc(id)}">${esc(text)}</option>`).join('')}</select></label>
  <label class="checkRow"><input type="checkbox" required name="permission"><span>I showed the customer the <a href="intake-privacy.html" target="_blank" rel="noopener">privacy notice</a> and they agreed that E2 may collect these documents and details for financing follow-up.</span></label>
  ${button('Create private draft →')}</form>${note}</section>
@@ -47,8 +53,9 @@ async function home(){
  ${list.map(d=>`<article class="appRow"><div><h3>${esc(d.customer_name||'Unnamed draft')}</h3><p>${esc(label(d.vehicle_summary))}</p></div><button class="secondary" data-draft="${esc(d.id)}">Resume draft →</button></article>`).join('')||'<p>No drafts.</p>'}</section>`;
  get('assistedStart').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);run(async()=>{
   let key;try{key=JSON.parse(sessionStorage.getItem(pendingKey(staff)))}catch{}
-  if(!key||key.vehicle!==f.get('vehicle')||key.kind!==f.get('kind')){
-   key={id:crypto.randomUUID(),vehicle:f.get('vehicle'),kind:f.get('kind')};sessionStorage.setItem(pendingKey(staff),JSON.stringify(key))
+  const vehicle=f.get('vehicle')||null;
+  if(!key||(key.vehicle??null)!==vehicle||key.kind!==f.get('kind')){
+   key={id:crypto.randomUUID(),vehicle,kind:f.get('kind')};sessionStorage.setItem(pendingKey(staff),JSON.stringify(key))
   }
   const id=await rpc('e2_staff_intake_begin',{request_id:key.id,vehicle:key.vehicle,kind:key.kind,permission_confirmed:f.has('permission')});
   await open(id);sessionStorage.removeItem(pendingKey(staff));
@@ -63,7 +70,7 @@ function drawFields(){
  get('assistedDetails').innerHTML=sections(details).map((group,i)=>`<details ${prior[i]??(i===1)?'open':''}><summary>${esc(steps[i])}</summary>
  <div class="fields">${group.filter(f=>visibleField(f[0],details)).map(f=>renderField([
   f[0],f[0].startsWith('e1_')?'Emergency contact 1 · '+f[1]:f[0].startsWith('e2_')?'Emergency contact 2 · '+f[1]:f[1],f[2],f[3],f[4]
- ],details,draft.vehicle.price)).join('')}</div></details>`).join('');
+ ],details,draft.vehicle?.price??99999999)).join('')}</div></details>`).join('');
 }
 function drawFiles(){
  closePreview();
@@ -103,9 +110,11 @@ async function open(id){
  const data=await action(id,'read');
  supplement=!!data.submitted_at&&await rpc('e2_staff_intake_supplement_open',{target:id});
  if(data.submitted_at&&!supplement){receipt(id);return}
+ const stock=supplement?[]:await assistedCars();
  draft=data;details=data.details;dirty=false;
  const items=checklist(draft.kind);
- main.innerHTML=banner+`<section class="wizardBody"><h1>${supplement?'Add requested documents':'Staff-assisted application'}</h1><p>${esc(label(data.vehicle))}</p>
+ main.innerHTML=banner+`<section class="wizardBody"><h1>${supplement?'Add requested documents':'Staff-assisted application'}</h1><p id="assistedVehicleLabel">${esc(label(data.vehicle||{name:'Not decided yet'}))}</p>
+ ${supplement?'':`<form id="assistedVehicle"><label class="field"><span>Vehicle</span><select name="vehicle" required>${vehicleOptions(stock,data.vehicle?.id||'')}</select></label><button class="secondary">Save vehicle</button><p class="intakeHint">You can record the application before the car is decided. The Salesman review needs a vehicle before handover.</p></form>`}
  ${supplement?`<p>Reference: ${esc(id)}. Uploads stay on the same case. Original details and ready files cannot be changed here.</p>`:'<p>Customer permission recorded. You can save while details or files are incomplete.</p><p><a class="secondary" href="#assistedDocuments">Go to document upload ↓</a></p><div id="assistedDetails"></div><p><button id="assistedSave" class="secondary">Save draft</button></p>'}
  <section class="intakeFiles" id="assistedDocuments"><h2>Customer documents</h2><p>JPG, PNG or PDF · 10 MB per file, 30 files, 100 MB total.</p>
  <form id="assistedUpload"><label class="field"><span>Document category</span><select id="assistedCategory">${items.map(i=>`<option value="${esc(i.key)}">${esc(i.label)}</option>`).join('')}</select></label>
@@ -120,7 +129,14 @@ async function open(id){
  get('assistedDetails').onchange=e=>{
   if(['guarantor','credit','g_credit'].includes(e.target.name)){collect();drawFields()}
  };
- get('assistedSave').onclick=()=>run(()=>save('save'));}
+ get('assistedSave').onclick=()=>run(()=>save('save'));
+ get('assistedVehicle').onsubmit=e=>{e.preventDefault();const vehicle=new FormData(e.target).get('vehicle');run(async()=>{
+  if(!vehicle)throw Error('Choose a car to save. Otherwise leave it as Not decided yet.');
+  collect();
+  const out=await rpc('e2_staff_intake_set_vehicle',{target:draft.id,vehicle,expected_revision:draft.revision});
+  draft.revision=out.revision;draft.vehicle=out.vehicle;get('assistedVehicleLabel').textContent=label(out.vehicle);drawFields();
+  say('Vehicle saved. Customer details are unchanged.');
+ })};}
  drawFiles();
  const category=()=>items.find(i=>i.key===get('assistedCategory').value);
  get('assistedCategory').onchange=()=>{

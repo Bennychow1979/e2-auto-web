@@ -145,6 +145,7 @@ test('committed release: staff-assisted route opens a private draft entry withou
   await page.route('**/intake-staff-data.js*', route => route.fulfill({contentType: 'text/javascript', body: `
     export const who=async()=>({id:'${financingIds.sales}',role:'sales'});
     export const cars=async()=>[];
+    export const assistedCars=async()=>[];
     export const check=result=>{if(result.error)throw result.error;return result.data;};
     export const db={auth:{onAuthStateChange(){}},rpc:async name=>{
       window.__enabledAssistedFixture.calls.push(name);
