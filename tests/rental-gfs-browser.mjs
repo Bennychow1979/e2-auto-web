@@ -44,17 +44,21 @@ try{
    await page.locator('#f_account_no').fill('500500000002');
   }else{
    await expect(page.locator('#e_account_no')).toHaveText('');
+   await expect(page.locator('#payPreview')).toHaveText('CIMB 98720000000001');
    if(scenario==='open')await expect(page.locator('#ruleHint')).toContainText('或 CIMB');
   }
   await page.locator('#btnSave').click();await expect(page.locator('#toast')).toContainText('已保存');
   const bank=scenario==='restricted'?'Maybank':'CIMB Bank';
   const account=scenario==='restricted'?'500500000002':'98720000000001';
   assert.equal(await page.evaluate(()=>rentalFixture.snapshot().contracts[0].data.account_no),account);
+  await expect(page.locator('.payto .mono')).toHaveText((scenario==='restricted'?'MBB':'CIMB')+' '+account);
   await page.locator('#panel button',{hasText:'预览 Preview'}).click();await expect(page.locator('#waPrev')).toContainText(bank);await expect(page.locator('#waPrev')).toContainText(account);
   if(scenario==='open'){
    // Maybank remains accepted after saving a CIMB account.
    await page.locator('#btnEdit').click();await page.locator('#f_account_no').fill('500500000003');await expect(page.locator('#e_account_no')).toHaveText('');
+   await expect(page.locator('#payPreview')).toHaveText('MBB 500500000003');
    await page.locator('#btnSave').click();await expect(page.locator('#toast')).toContainText('已保存');
+   await expect(page.locator('.payto .mono')).toHaveText('MBB 500500000003');
    assert.equal(await page.evaluate(()=>rentalFixture.snapshot().contracts[0].data.account_no),'500500000003');
   }
   console.log('PASS GFS '+scenario+' ('+width+'px)');await context.close();
