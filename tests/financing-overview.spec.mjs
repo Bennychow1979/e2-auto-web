@@ -97,6 +97,7 @@ test('hidden page clears totals and returning refreshes changed task counts',asy
  await install(page,context,{snapshot:taskSnapshot(),paginate:true});
  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
  await expect(page.locator('[data-task-count="all"]')).toHaveText('—');
+ await expect(page.getByRole('status')).toBeEmpty();
  await expect(page.locator('.overviewCard')).toHaveCount(0);
  await page.evaluate(()=>{window.__overview.snapshot.cases=[];Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));});
  await expect(page.locator('[data-task-count="all"]')).toHaveText('0');

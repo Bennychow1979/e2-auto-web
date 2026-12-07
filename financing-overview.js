@@ -8,7 +8,7 @@ const progressLabels={all:'All lender states / 全部银行进度',needs_informa
 const taskLabels={all:'All handed-over cases / 全部已交接',unassigned:'Waiting for Admin / 待分派',needs_information:'Missing documents / 待补件',awaiting_lender:'Awaiting lender reply / 等待银行回复'};
 const taskDescriptions={all:'Within your current access / 仅显示你有权查看的案件',unassigned:'No Office Admin assigned yet / 尚未指定 Office Admin',needs_information:'Salesman missing information or bank document request / Salesman 缺件或银行补件',awaiting_lender:'Submitted or under review; approved cases are excluded unless another bank is still waiting / 已提交或审核中；已批银行不计入'};
 const taskBankMatch=a=>task==='needs_information'?a.status==='needs_information':task==='awaiting_lender'&&['submitted','under_review'].includes(a.status);
-function clearTaskCounts(){main.querySelectorAll('[data-task-count]').forEach(el=>el.textContent='—');}
+function clearTaskCounts(){main.querySelectorAll('[data-task-count]').forEach(el=>el.textContent='—');document.getElementById('overviewStatus')?.replaceChildren();}
 function updateTaskSelection(){main.querySelectorAll('[data-task]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.task===task)));document.getElementById('overviewTaskHint').textContent=taskLabels[task]+' · '+taskDescriptions[task];}
 const date=v=>v?new Date(v).toLocaleString('en-MY'):'Not recorded';
 function gate(message){epoch++;user=null;signOut.hidden=true;main.innerHTML=`<h1>Financing overview</h1><p role="status">${esc(message)}</p><a href="portal.html">Staff sign in</a>`}
