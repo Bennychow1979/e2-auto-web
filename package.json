@@ -28,7 +28,8 @@
     "test:whatsapp": "node --test tests/aira-otp.mjs tests/aira-otp-sender.mjs",
     "test:document-download": "node supabase/tests/document-download-boundary.cjs && node --test supabase/tests/document-download-worker.mjs",
     "test:financing-overview": "node --test tests/financing-overview-data.mjs",
-    "test:office-assisted": "node supabase/tests/office-admin-assisted-intake.cjs && node --experimental-vm-modules tests/assisted-session-regression.cjs && node --experimental-vm-modules tests/office-assisted-finance-ui.cjs"
+    "test:office-assisted": "node supabase/tests/office-admin-assisted-intake.cjs && node --experimental-vm-modules tests/assisted-session-regression.cjs && node --experimental-vm-modules tests/office-assisted-finance-ui.cjs",
+    "test:two-lender-acceptance": "node tests/acceptance-office-two-lenders.cjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.14",
