@@ -19,6 +19,7 @@ const fs=require('node:fs');const assert=require('node:assert/strict');const {ra
  grant select,insert,update,delete on storage.objects to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
  alter default privileges in schema public grant execute on functions to anon,authenticated;`);
  for(const name of ['202609120001_inventory.sql','202609130002_photo_order.sql','202609130003_photo_limit_30.sql','202609130004_super_admin.sql','202609130005_staff_profiles.sql','202609130006_customers.sql','202609140006_saved_vehicles.sql','202609140007_customer_workspace.sql','202609140008_loan_validation.sql','202609140009_loan_workflow.sql','202609140010_loan_documents.sql','202609140011_guest_intake.sql','202609140012_office_admin.sql','202609230001_optional_intake_vehicle.sql','202610080001_case_submissions.sql'])await db.exec(fs.readFileSync('supabase/migrations/'+name,'utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261207033438_finance_followup_dates.sql','utf8'));
  const ids=Array.from({length:10},()=>randomUUID());const [owner,sales,sales2,office,office2,admin,account,customer,other,inactive]=ids;
  for(const [i,id] of ids.entries())await db.query('insert into auth.users values($1,$2,now())',[id,'synthetic'+i+'@example.test']);
  for(const [id,role,active] of [[owner,'super_admin',true],[sales,'sales',true],[sales2,'sales',true],[office,'office_admin',true],[office2,'office_admin',true],[admin,'office_admin',true],[account,'account',true],[inactive,'office_admin',false]]){
@@ -237,54 +238,1084 @@ const fs=require('node:fs');const assert=require('node:assert/strict');const {ra
  await rejected(()=>appSave(al,null,{...payload,attachment_ids:[adoptedLoanFiles[0]]},null),'Global coordinator cannot prepare a submission without separate Admin assignment',/Assigned Office Admin access required/);
  al=await row('select * from public.e2_assign_finance_admin($1,$2,$3,$4)',[al.id,office,'Synthetic global assignment across receiving coordinators',al.revision]);ag=await row('select * from public.e2_assign_finance_admin($1,$2,$3,$4)',[ag.id,office,'Synthetic global guest assignment across receiving coordinators',ag.revision]);check(al.coordinator,office2,'Cross-coordinator loan routing retains original receiving coordinator');check(ag.coordinator,office2,'Cross-coordinator guest routing retains original receiving coordinator');
  await as(office);let globalApp=await appSave(al,null,{...payload,attachment_ids:[adoptedLoanFiles[0]]},null);globalApp=await appReview(globalApp);let globalGuestApp=await appSave(ag,null,{...payload,attachment_ids:[adoptedGuestFiles[0]]},null);globalGuestApp=await appReview(globalGuestApp);
- await as(office);al=await row('select * from public.e2_rename_finance_case($1,$2,$3)',[al.id,'Assigned Admin may name the synthetic case',al.revision]);check(al.case_name,'Assigned Admin may name the synthetic case','Assigned Submission Admin retains case naming permission');
- await as(admin);check(await scalar('select count(*)::int from public.finance_applications where case_id in ($1,$2)',[al.id,ag.id]),2,'Global coordinator reads applications prepared for different receiving coordinator cases');await fail('select * from public.e2_rename_finance_case($1,$2,$3)',[al.id,'Unauthorized globally visible rename',al.revision],'Global coordinator cannot rename a handed-over case without separate assignment',/Assigned Salesman or Submission Admin/);await rejected(()=>appReview(globalApp),'Global coordinator cannot approve submission review',/Assigned Office Admin access required/);await rejected(()=>submit(globalApp),'Global coordinator cannot record actual submission',/Assigned Office Admin access required/);await rejected(()=>outcome(globalApp),'Global coordinator cannot record financier outcomes',/Assigned Office Admin access required/);await rejected(()=>choose(al,globalApp),'Global coordinator cannot record customer offer selection',/Assigned Office Admin access required/);
- al=await row('select * from public.e2_assign_finance_admin($1,$2,$3,$4)',[al.id,office2,'Synthetic global reassignment across receiving coordinators',al.revision]);ag=await row('select * from public.e2_assign_finance_admin($1,$2,$3,$4)',[ag.id,office2,'Synthetic global guest reassignment across receiving coordinators',ag.revision]);
- await as(office);check(await scalar('select count(*)::int from public.finance_cases where id in ($1,$2)',[al.id,ag.id]),0,'Cross-coordinator reassignment immediately revokes previous Admin case reads');check(await scalar('select count(*)::int from public.finance_applications where case_id in ($1,$2)',[al.id,ag.id]),0,'Cross-coordinator reassignment revokes previous Admin application reads');check(await scalar('select count(*)::int from public.finance_events where case_id in ($1,$2)',[al.id,ag.id]),0,'Cross-coordinator reassignment revokes previous Admin evidence history');check(await scalar('select count(*)::int from public.loan_applications where id=$1',[adoptedLoan]),0,'Cross-coordinator reassignment revokes previous Admin registered source');check(await scalar('select count(*)::int from public.intake_submissions where id=$1',[adoptedGuest]),0,'Cross-coordinator reassignment revokes previous Admin guest source');check(await scalar("select count(*)::int from storage.objects where name in ($1,$2)",[adoptedLoan+'/'+adoptedLoanFiles[0],adoptedGuest+'/'+adoptedGuestFiles[0]]),0,'Cross-coordinator reassignment revokes previous Admin downloads of both origins');await rejected(()=>submit(globalGuestApp),'Previous guest Admin cannot submit after global reassignment');
- await as(office2);globalApp=await getApp(globalApp.id);check(globalApp.status,'draft','Global reassignment invalidates prior Admin submission review');globalApp=await appSave(al,globalApp.id,{...payload,assignee:office2,attachment_ids:[adoptedLoanFiles[0]]},globalApp.revision);globalApp=await appReview(globalApp);globalApp=await submit(globalApp);check(globalApp.submitted_by,office2,'A global coordinator may submit only after separately receiving Admin assignment and fresh review');
- // Visibility does not authorize repairing missing Salesman setup or migrating a legacy handover.
- const noSalesLoan=await mkLoan({staff:null}),officeOwnedLoan=await mkLoan({staff:office}),inactiveOwnedLoan=await mkLoan({staff:inactive}),officeOwnedGuest=await mkIntake({staff:office});
- await as(admin);
- for(const [kind,id] of [['loan',noSalesLoan],['loan',officeOwnedLoan],['loan',inactiveOwnedLoan],['intake',officeOwnedGuest]]){await rejected(()=>open(kind,id),'Global coordinator cannot adopt a source without an active eligible Salesman',/Assign an active Salesman/);check(await scalar('select count(*)::int from public.finance_cases where intake_id=$1 or loan_id=$1',[id]),0,'Rejected source adoption creates no tracking record');}
- check(await scalar('select count(*)::int from public.loan_applications where id=$1',[noSalesLoan]),1,'Submitted source missing Salesman stays visible for follow-up');await fail('select * from public.e2_assign_loan($1,$2,1)',[noSalesLoan,sales2],'Coordinator cannot use global read access to grant legacy Salesman assignments');
- const legacyGuestBefore=await row('select office_admin,status,revision from public.intake_submissions where id=$1',[legacyGuest]);await rejected(()=>open('intake',legacyGuest),'Global coordinator cannot silently adopt and reroute a legacy handed-over guest',/Legacy handed-over case needs reviewed coordinator migration/);check(await row('select office_admin,status,revision from public.intake_submissions where id=$1',[legacyGuest]),legacyGuestBefore,'Rejected global legacy adoption leaves old assignment, status and revision unchanged');check(await scalar('select count(*)::int from public.intake_events where submission_id=$1',[legacyGuest]),2,'Coordinator can inspect legacy guest handover and progress history');check(await scalar('select count(*)::int from public.loan_events where application_id=$1',[legacy]),1,'Coordinator can inspect untracked registered legacy history');
- await as(customer);check(await scalar('select count(*)::int from public.loan_applications where id=$1',[adoptedLoan]),0,'Customer cannot read another customer registered source');check(await scalar('select count(*)::int from public.loan_documents where application_id=$1',[adoptedLoan]),0,'Customer cannot read another customer file records');check(await scalar('select count(*)::int from public.loan_events where application_id=$1',[adoptedLoan]),0,'Customer cannot read another customer source history');check(await scalar('select count(*)::int from public.intake_submissions'),0,'Registered customer cannot enumerate guest sources');check(await scalar("select count(*)::int from storage.objects where name in ($1,$2)",[adoptedLoan+'/'+adoptedLoanFiles[0],adoptedGuest+'/'+adoptedGuestFiles[0]]),0,'Customer cannot download unrelated guest or registered files');check(await scalar('select count(*)::int from public.loan_applications where id=$1',[draftLoan]),1,'Global coordinator policies preserve customer access to their own draft');check(await scalar("select count(*)::int from storage.objects where bucket_id='loan-documents' and name=$1",[draftLoan+'/'+draftLoanFile]),1,'Customer retains private draft download despite staff draft exclusion');
- await as(other);check(await scalar('select count(*)::int from public.loan_applications where id=$1',[adoptedLoan]),1,'Other customer retains ownership of their globally coordinated source');check(await scalar('select count(*)::int from public.finance_applications where case_id=$1',[al.id]),0,'Source ownership does not reveal internal coordinator applications');await rejected(()=>scalar('select public.e2_finance_workspace($1)',[al.id]),'Source customer cannot invoke internal global workspace');
- // Legacy handovers require a separate explicit, revision-checked adoption operation.
- const adopt=async(kind,id,revision,reason='Synthetic coordinator explicitly adopts this legacy handover for checked tracking.')=>row('select * from public.e2_adopt_legacy_finance_case($1,$2,$3,$4)',[kind,id,revision,reason]);
- await root();check(await scalar("select has_function_privilege('anon','public.e2_adopt_legacy_finance_case(text,uuid,bigint,text)','execute')"),false,'Explicit adoption is not exposed to anonymous callers by default grants');
- const legacyReadyFiles=await completeFiles(legacyGuest,'intake');
- await as(admin);const legacyBeforeAdoption=await scalar('select to_jsonb(s) from public.intake_submissions s where id=$1',[legacyGuest]);
- for(const user of [sales,office,account,customer,other,inactive]){await as(user);await rejected(()=>adopt('intake',legacyGuest,legacyBeforeAdoption.revision),'Ordinary Salesman, Admin, ineligible staff and customers cannot explicitly adopt legacy handover',/Configured case coordinator or Super Admin/);}
- await as(admin);await rejected(()=>adopt('loan',legacy,1),'Explicit legacy adoption rejects registered-loan origins');await rejected(()=>adopt(null,legacyGuest,legacyBeforeAdoption.revision),'Explicit legacy adoption rejects omitted source type');await rejected(()=>adopt('intake',draftGuest,1),'Explicit legacy adoption rejects unsubmitted customer drafts');await rejected(()=>adopt('intake',officeOwnedGuest,1),'Explicit legacy adoption rejects guest sources without prior handover');await rejected(()=>adopt('intake',legacyGuest,null),'Explicit legacy adoption requires source revision');await rejected(()=>adopt('intake',legacyGuest,999),'Explicit legacy adoption rejects stale source revision',/Source changed/);
- for(const reason of ['',null,'Too short','x'.repeat(2001)])await rejected(()=>adopt('intake',legacyGuest,legacyBeforeAdoption.revision,reason),'Explicit legacy adoption requires a bounded meaningful reason');
- for(const [legacySales,legacyOffice] of [[inactive,office],[office,office],[sales,inactive],[sales,sales],[sales,null]]){
-  const invalidLegacy=await mkIntake({staff:legacySales});await root();await db.query("update public.intake_submissions set office_admin=$2,handed_at=now(),status='Sent to Office' where id=$1",[invalidLegacy,legacyOffice]);await as(admin);await rejected(()=>adopt('intake',invalidLegacy,1),'Legacy adoption rejects inactive, missing or role-ineligible source assignments');check(await scalar('select count(*)::int from public.finance_cases where intake_id=$1',[invalidLegacy]),0,'Invalid legacy adoption cannot create a partial bridge');
+ await as(office);al=await row('select * from public.e2_rename_finance_case($1,$2,$3)',[al.id,…10546 tokens truncated…age})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  await form(page,'assign-admin').locator('[name="note"]').fill('Synthetic sign-out discard.');
+  await answerDiscard(page,()=>page.locator('#financeSignOut').click(),true);
+  await expectPrivateUICleared(page);
+  expect(await calls(page,'signOut')).toHaveLength(1);
+  expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(false);
+});
+
+test('unsaved guard: read-only loads do not warn, but an unfinished save remains protected through reload',async({page})=>{
+  await install(page,{role:'sales',tracking:false,handed:false});
+  const blocked=()=>page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
+  expect(await blocked()).toBe(false);
+  await page.evaluate(()=>window.__financeFixture.defer.push('load','start'));
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  expect(await blocked()).toBe(false);
+  await release(page,'load',2);
+  await page.getByRole('button',{name:'Start case tracking',exact:true}).click();
+  expect(await blocked()).toBe(true);
+  await release(page,'start');
+  await expect.poll(async()=> (await calls(page,'load')).length).toBe(3);
+  expect(await blocked()).toBe(true);
+  await release(page,'load',3);
+  expect(await blocked()).toBe(false);
+});
+
+test('unsaved guard: account change clears unsaved private inputs without requesting confirmation',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  await form(page,'assign-admin').locator('[name="note"]').fill('Synthetic old-account note.');
+  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.type());await d.dismiss();});
+  await page.evaluate(()=>window.__financeFixture.auth('USER_UPDATED',{user:{id:'different-authenticated-user'}}));
+  await expectPrivateUICleared(page);
+  expect(dialogs).toEqual([]);
+  expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(false);
+});
+
+test('unsaved guard: confirmed page exit during a save clears inputs and the pending leave warning',async({page})=>{
+  await install(page,{defer:['saveApplication']});
+  const draft=await fillDraft(page,'email');
+  await draft.getByRole('button').click();
+  await expect.poll(async()=> (await calls(page,'saveApplication')).length).toBe(1);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  await expect(page.locator('#financeMain')).toBeEmpty();
+  expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(false);
+  await release(page,'saveApplication');
+  await expect(page.locator('#financeMain')).toBeEmpty();
+  expect(await calls(page,'load')).toHaveLength(1);
+});
+
+test('case refresh: blocks stale assignment and repeated refresh until the new case arrives',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  const assign=form(page,'assign-admin');
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await assign.locator('[name="note"]').fill('Synthetic reassignment awaiting fresh case.');
+  await assign.locator('[name="access"]').check();
+  await page.evaluate(()=>window.__financeFixture.defer.push('load'));
+  await answerDiscard(page,()=>page.getByRole('button',{name:'Refresh case',exact:true}).click(),true);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','true');
+  await expect(assign.locator('[name="office"]')).toBeDisabled();
+  await expect(assign.getByRole('button')).toBeDisabled();
+  await page.evaluate(()=>{
+    document.getElementById('financeRefresh').onclick();
+    document.querySelector('form[data-action="assign-admin"]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+  });
+  expect(await calls(page,'load')).toHaveLength(2);
+  expect(await calls(page,'assignAdmin')).toEqual([]);
+  await release(page,'load',2);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+  await expect(assign.locator('[name="office"]')).toBeEnabled();
+  await expect(assign.getByRole('button')).toBeDisabled();
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await expect(assign.getByRole('button')).toBeEnabled();
+});
+
+test('case refresh: failed reload clears old controls and retry restores interaction',async({page})=>{
+  await install(page);
+  await page.evaluate(()=>{const s=window.__financeFixture;s.defer.push('load');s.failures.load='Synthetic refresh access failure.';});
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','true');
+  await release(page,'load',2);
+  await expect(page.getByRole('heading',{name:'Case unavailable.',exact:true})).toBeVisible();
+  await expect(page.locator('#financeMain form')).toHaveCount(0);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+  await page.evaluate(()=>{const s=window.__financeFixture;delete s.failures.load;s.defer=[];});
+  await page.getByRole('button',{name:'Check again',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Synthetic test applicant',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Refresh case',exact:true})).toBeEnabled();
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+});
+
+test('case refresh: successful save stays locked through its reload and then unlocks new controls',async({page})=>{
+  await install(page);
+  const draft=await fillDraft(page,'portal');
+  await page.evaluate(()=>window.__financeFixture.defer.push('load'));
+  await draft.getByRole('button',{name:'Create application draft',exact:true}).click();
+  await expect.poll(async()=> (await calls(page,'load')).length).toBe(2);
+  await expect(draft.locator('[name="assignee"]')).toBeDisabled();
+  await draft.evaluate(node=>node.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(await calls(page,'saveApplication')).toHaveLength(1);
+  await release(page,'load',2);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+  await expect(page.getByRole('button',{name:'Refresh case',exact:true})).toBeEnabled();
+  await expect.poll(async()=> (await state(page)).applications.length).toBe(1);
+  await summary(page,'Add an institution application').click();
+  await expect(form(page,'save-application').filter({has:page.locator('button', {hasText:'Create application draft'})}).locator('[name="assignee"]')).toBeEnabled();
+});
+
+test('case refresh: signing out during a manual reload cannot restore old controls',async({page})=>{
+  await install(page);
+  await page.evaluate(()=>window.__financeFixture.defer.push('load'));
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','true');
+  await page.locator('#financeSignOut').click();
+  await expectPrivateUICleared(page);
+  await release(page,'load',2);
+  await expectPrivateUICleared(page);
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy','false');
+});
+
+async function duplicateStaffNames(page) {
+  await page.evaluate(() => {
+    const s=window.__financeFixture;
+    s.staff.forEach(p=>{p.display_name='Same Staff Name';});
+    s.staff.find(p=>p.user_id===s.ids.super).display_name='  ';
+  });
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('.financeMessage')).toContainText('Case refreshed');
+}
+
+for(const width of [390,1280]) test(`staff identity: duplicate-name assignment remains identifiable at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:844});
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  await duplicateStaffNames(page);
+  const assign=form(page,'assign-admin'), select=assign.getByRole('combobox',{name:'Responsible Submission Admin',exact:true});
+  await expect(select.locator(`option[value="${ids.office}"]`)).toContainText(`Same Staff Name · ${ids.office}`);
+  await expect(select.locator(`option[value="${ids.other}"]`)).toContainText(`Same Staff Name · ${ids.other}`);
+  await expect(select.locator(`option[value="${ids.super}"]`)).toContainText(`Staff account · ${ids.super}`);
+  await expect(assign.locator('[data-staff-identity]')).toContainText(ids.office);
+  await select.selectOption('');
+  await expect(assign.locator('[data-staff-identity]')).toContainText('尚未选择员工');
+  await select.selectOption(ids.other);
+  await expect(assign.locator('[data-staff-identity]')).toHaveText(`Selected account / 所选账号：Same Staff Name · ${ids.other} · Inventory Admin`);
+  expect(await calls(page,'assignAdmin')).toEqual([]);
+  await expectNoOverflow(page);
+  await assign.screenshot({path:`test-results/staff-identity-${width}.png`});
+  await assign.locator('[name="note"]').fill('Synthetic duplicate-name account checked.');
+  await assign.locator('[name="access"]').check();
+  await assign.getByRole('button').click();
+  await expect.poll(async()=> (await state(page)).financeCase.office_admin).toBe(ids.other);
+  expect((await calls(page,'assignAdmin'))[0].args[1]).toBe(ids.other);
+});
+
+test('staff identity: coordinator handover shows and sends the chosen account',async({page})=>{
+  await install(page,{role:'sales',handed:false,caseOverrides:{review_state:'complete',reviewed_content_revision:1}});
+  await duplicateStaffNames(page);
+  const handoff=form(page,'handoff');
+  await expect(handoff.locator('[data-staff-identity]')).toContainText('尚未选择员工');
+  await handoff.getByRole('combobox',{name:'Receiving coordinator',exact:true}).selectOption(ids.coordinator);
+  await expect(handoff.locator('[data-staff-identity]')).toContainText(`Same Staff Name · ${ids.coordinator}`);
+  await handoff.locator('[name="note"]').fill('Synthetic coordinator account checked.');
+  await handoff.locator('[name="access"]').check();
+  await handoff.getByRole('button').click();
+  await expect(handoff).toHaveCount(0);
+  expect((await calls(page,'handoff'))[0].args[1]).toBe(ids.coordinator);
+});
+
+test('staff identity: lender tracking owner is distinct and stored by account ID',async({page})=>{
+  await install(page);
+  await duplicateStaffNames(page);
+  const draft=await fillDraft(page,'portal');
+  const select=draft.getByRole('combobox',{name:'Application assignee (tracking only)',exact:true});
+  await select.selectOption(ids.other);
+  await expect(draft.locator('[data-staff-identity]')).toHaveText(`Selected account / 所选账号：Same Staff Name · ${ids.other}`);
+  await draft.getByRole('button',{name:'Create application draft',exact:true}).click();
+  await expect.poll(async()=> (await state(page)).applications.length).toBe(1);
+  expect((await state(page)).applications[0].assignee).toBe(ids.other);
+  expect((await state(page)).financeCase.office_admin).toBe(ids.office);
+});
+
+test('staff identity: account names remain literal text in choices and selected preview',async({page})=>{
+  await install(page,{role:'office_admin',userId:ids.coordinator});
+  const name='<img src=x onerror="window.staffInjected=true"> & Account';
+  await page.evaluate(({id,name})=>{window.__financeFixture.staff.find(p=>p.user_id===id).display_name=name;},{id:ids.other,name});
+  await page.getByRole('button',{name:'Refresh case',exact:true}).click();
+  await expect(page.locator('.financeMessage')).toContainText('Case refreshed');
+  const assign=form(page,'assign-admin');
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await expect(assign.locator('[data-staff-identity]')).toContainText(name);
+  await expect(assign.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.staffInjected)).toBeUndefined();
+});
+const card = (page, id) => page.locator(`#application-${id}`);
+const lenderHistory = (page, id) => card(page, id).locator('details[data-application-history]');
+
+test('same-assignee UI guard preserves reviews and does not submit an assignment request', async ({page},testInfo) => {
+  await install(page,{role:'office_admin',userId:ids.coordinator,applications:[application('portal','ready')]});
+  const assign=form(page,'assign-admin'), button=assign.getByRole('button',{name:'Save Admin assignment',exact:true});
+  const before=await state(page);
+  await expect(button).toBeDisabled();
+  await assign.getByRole('combobox',{name:'Responsible Submission Admin',exact:true}).selectOption(ids.other);
+  await expect(button).toBeEnabled();
+  await assign.getByRole('combobox',{name:'Responsible Submission Admin',exact:true}).selectOption(ids.office);
+  await expect(button).toBeDisabled();
+  await assign.evaluate(node=>node.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(await calls(page,'assignAdmin')).toEqual([]);
+  expect(await state(page)).toEqual(before);
+  await expect(assign.locator('[data-assignment-hint]')).toContainText('This Admin is already assigned.');
+  await assign.screenshot({path:testInfo.outputPath('synthetic-assignment-guard.png')});
+});
+
+test('unassigned case requires an Admin choice and clearing the choice disables assignment again', async ({page}) => {
+  await install(page,{role:'office_admin',userId:ids.coordinator,assigned:false});
+  const assign=form(page,'assign-admin'),button=assign.getByRole('button');
+  await expect(button).toBeDisabled();
+  await expect(assign.locator('[data-assignment-hint]')).toContainText('Choose the responsible Admin');
+  await assign.locator('[name="office"]').selectOption(ids.office);
+  await expect(button).toBeEnabled();
+  await assign.locator('[name="office"]').selectOption('');
+  await expect(button).toBeDisabled();
+  await assign.evaluate(node=>node.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  expect(await calls(page,'assignAdmin')).toEqual([]);
+});
+
+
+for (const cancellation of ['close', 'leave page']) {
+  test('email preview: '+cancellation+' invalidates the earlier pending validation', async ({page}) => {
+    const a = application('email', 'ready');
+    await install(page, {applications:[a]});
+    await page.evaluate(() => window.__financeFixture.defer.push('load'));
+    const view = card(page,a.id), toggle = summary(view,'Review prepared email & attachment checklist');
+    const email = view.getByRole('textbox',{name:'Prepared email review',exact:true});
+    await toggle.click();
+    await expect.poll(async () => (await calls(page,'load')).length).toBe(2);
+    if (cancellation === 'close') await toggle.click();
+    else await page.evaluate(() => {
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    });
+    await expect(view.locator('details[data-email]')).not.toHaveAttribute('open','');
+    await page.evaluate(() => window.__financeFixture.financeCase.revision++);
+    await toggle.click();
+    await expect.poll(async () => (await calls(page,'load')).length).toBe(3);
+    await release(page,'load',2);
+    await expect(email).not.toBeVisible();
+    await release(page,'load',3);
+    await expect(page.getByRole('alert')).toContainText('Case or institution configuration changed.');
+    await expect(email).not.toBeVisible();
+    expect(await calls(page,'recordSubmission')).toEqual([]);
+  });
+}
+
+test('email preview: a cancelled request failure cannot close a newer validated preview', async ({page}) => {
+  const a = application('email','ready');
+  await install(page,{applications:[a]});
+  await page.evaluate(() => window.__financeFixture.defer.push('load'));
+  const view=card(page,a.id), toggle=summary(view,'Review prepared email & attachment checklist');
+  const email=view.getByRole('textbox',{name:'Prepared email review',exact:true});
+  await toggle.click();
+  await expect.poll(async () => (await calls(page,'load')).length).toBe(2);
+  await toggle.click();
+  await expect(view.locator('details[data-email]')).not.toHaveAttribute('open','');
+  await toggle.click();
+  await expect.poll(async () => (await calls(page,'load')).length).toBe(3);
+  await page.evaluate(() => {
+    const pending=window.__financeFixture.pending.filter(p=>p.method==='load'&&!p.released)[1];
+    pending.released=true;pending.resolve();
+  });
+  await expect(email).toBeVisible();
+  await page.evaluate(() => {window.__financeFixture.failures.load='Synthetic cancelled request failure.';});
+  await release(page,'load',3);
+  await expect(email).toBeVisible();
+  await expect(page.getByRole('alert')).toBeEmpty();
+});
+
+test('repeated Admin assignment stays locked and refresh disables the new current Admin', async ({page}) => {
+  await install(page,{role:'office_admin',userId:ids.coordinator,defer:['assignAdmin']});
+  const assign=form(page,'assign-admin');
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await assign.locator('[name="note"]').fill('Synthetic workload reassignment.');
+  await assign.locator('[name="access"]').check();
+  await assign.getByRole('button',{name:'Save Admin assignment',exact:true}).click();
+  await expect(assign.getByRole('button')).toBeDisabled();
+  await assign.evaluate(node=>{
+    node.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+    node.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+  });
+  expect(await calls(page,'assignAdmin')).toHaveLength(1);
+  await release(page,'assignAdmin');
+  await expect(form(page,'assign-admin').locator('[name="office"]')).toHaveValue(ids.other);
+  await expect(form(page,'assign-admin').getByRole('button')).toBeDisabled();
+  expect(await calls(page,'assignAdmin')).toHaveLength(1);
+});
+
+test('stale Admin reassignment preserves the newer owner and recovers through explicit refresh', async ({page}) => {
+  await install(page,{role:'office_admin',userId:ids.coordinator,applications:[application('portal','ready')]});
+  const assign=form(page,'assign-admin');
+  await assign.locator('[name="office"]').selectOption(ids.other);
+  await assign.locator('[name="note"]').fill('Synthetic attempted reassignment from an old view.');
+  await assign.locator('[name="access"]').check();
+  await page.evaluate(other=>{
+    const s=window.__financeFixture;
+    s.financeCase.office_admin=other;s.financeCase.revision++;
+    s.failures.assignAdmin='Case changed. Reload before saving.';
+  },ids.other);
+  const current=await state(page);
+  await assign.getByRole('button').click();
+  await expect(page.getByRole('alert')).toHaveText('Case changed. Reload before saving.');
+  expect(await state(page)).toEqual(current);
+  expect((await calls(page,'assignAdmin'))[0].args[0].revision).toBe(1);
+  await expect(assign.locator('[name="note"]')).toHaveValue('Synthetic attempted reassignment from an old view.');
+  await answerDiscard(page,()=>page.getByRole('button',{name:'Refresh case',exact:true}).click(),true);
+  await expect(form(page,'assign-admin').locator('[name="office"]')).toHaveValue(ids.other);
+  await expect(form(page,'assign-admin').getByRole('button')).toBeDisabled();
+  expect(await calls(page,'assignAdmin')).toHaveLength(1);
+});
+
+function historyEvent(application, event, evidence = {}, note = 'Synthetic historical staff note.') {
+  return {id: 1, case_id: ids.case, application_id: application.id, event, evidence, note,
+    actor: ids.office, created_at: '2026-01-03T10:00:00.000Z'};
+}
+for (const source of ['intake', 'loan']) {
+  test(`${source}: lender history retains each missing-document request and earlier offer after later follow-up`, async ({page}, testInfo) => {
+    const portal = application('portal', 'submitted'), email = application('email', 'submitted');
+    await install(page, {applications: [portal, email], history: [
+      historyEvent(portal, 'actual_submission_recorded', {external_reference: 'SYNTHETIC-PORTAL-RECEIPT', submitted_at: portal.submitted_at, channel: 'portal'}),
+      {...historyEvent(email, 'actual_submission_recorded', {external_reference: 'SYNTHETIC-EMAIL-RECEIPT', submitted_at: email.submitted_at, channel: 'email'}), id: 2},
+    ]}, source);
+    const view = card(page, portal.id);
+    const record = async (status, missing, note, amount = '', rate = '', tenure = '') => {
+      await summary(view, 'Record lender follow-up / offer').click();
+      const followup = form(view, 'outcome');
+      await followup.locator('[name="status"]').selectOption(status);
+      for (const [name, value] of Object.entries({missing, note, amount, rate, tenure})) await followup.locator(`[name="${name}"]`).fill(value);
+      await followup.getByRole('button', {name: 'Record follow-up', exact: true}).click();
+      await expect(view.locator('.financeDraftBadge')).toHaveText({needs_information: 'Missing information', under_review: 'Under review', approved: 'Approved'}[status]);
+    };
+    await record('needs_information', 'Synthetic updated employment letter', 'Synthetic bank requested an updated employment letter.');
+    await record('under_review', '', 'Synthetic bank confirmed receipt of the additional letter.');
+    await record('approved', '', 'Synthetic original flat-rate offer; externally verified.', '55000', '0', '60');
+    await record('approved', '', 'Synthetic revised flat-rate offer; awaiting customer choice.', '52500', '3.25', '48');
+    await expect(view.locator('dd').filter({hasText: 'RM52,500'})).toBeVisible();
+    const history = lenderHistory(page, portal.id);
+    await expect(history.locator('summary')).toHaveText('Application history (5)');
+    await history.locator('summary').click();
+    await expect(history).toContainText('Synthetic updated employment letter');
+    await expect(history).toContainText('Synthetic bank confirmed receipt');
+    await expect(history).toContainText('RM55,000');
+    await expect(history).toContainText('0%');
+    await expect(history).toContainText('60 months');
+    await expect(history).toContainText('RM52,500');
+    await expect(history).toContainText('SYNTHETIC-PORTAL-RECEIPT');
+    await expect(history.locator('li').first()).toContainText('Synthetic revised flat-rate offer');
+    await expect(history).not.toContainText('SYNTHETIC-EMAIL-RECEIPT');
+    const otherHistory = lenderHistory(page, email.id);
+    await otherHistory.locator('summary').click();
+    await expect(otherHistory).toContainText('SYNTHETIC-EMAIL-RECEIPT');
+    await expect(otherHistory).not.toContainText('employment letter');
+    await expect(card(page, email.id).locator('.financeDraftBadge')).toHaveText('Submitted');
+    const timeline = page.locator('#financeCaseHistory');
+    await timeline.locator('summary').click();
+    await expect(timeline.getByRole('link', {name: portal.institution_name, exact: true})).toHaveCount(5);
+    await expect(timeline.getByRole('link', {name: email.institution_name, exact: true})).toHaveAttribute('href', `#application-${email.id}`);
+    expect(await calls(page, 'recordSubmission')).toEqual([]);
+    expect(await calls(page, 'selectOffer')).toEqual([]);
+    expect(await calls(page, 'download')).toEqual([]);
+    await history.scrollIntoViewIfNeeded();
+    await page.screenshot({path: testInfo.outputPath(`synthetic-lender-history-${source}-${testInfo.project.name}.png`)});
+  });
+}
+
+test('lender history groups by application ID even when an institution has multiple applications', async ({page}) => {
+  const first = application('portal', 'approved'), second = application('portal', 'rejected', {id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'});
+  await install(page, {applications: [first, second], history: [
+    historyEvent(first, 'financier_approved', {offer_amount: 49000, offer_rate: 2.5, offer_tenure_months: 72, missing_documents: []}, 'Synthetic first application approval.'),
+    {...historyEvent(second, 'financier_rejected', {}, 'Synthetic second application rejection.'), id: 2},
+    {...historyEvent(first, 'submission_admin_assigned', {}, 'Synthetic case-level reassignment.'), id: 3, application_id: null},
+  ]});
+  for (const a of [first, second]) await lenderHistory(page, a.id).locator('summary').click();
+  await expect(lenderHistory(page, first.id)).toContainText('first application approval');
+  await expect(lenderHistory(page, first.id)).not.toContainText('second application rejection');
+  await expect(lenderHistory(page, second.id)).toContainText('second application rejection');
+  await expect(lenderHistory(page, second.id)).not.toContainText('first application approval');
+  await expect(lenderHistory(page, first.id)).not.toContainText('case-level reassignment');
+  const timeline = page.locator('#financeCaseHistory');
+  await timeline.locator('summary').click();
+  await expect(timeline).toContainText('Submission Admin assigned');
+  await expect(timeline.locator(`a[href="#application-${first.id}"]`)).toHaveCount(1);
+  await expect(timeline.locator(`a[href="#application-${second.id}"]`)).toHaveCount(1);
+});
+
+test('lender history escapes recorded text, omits arbitrary evidence and clears on account change', async ({page}) => {
+  const a = application('email', 'approved');
+  const text = '<img src=x onerror="window.historyInjected=true">';
+  await install(page, {applications: [a], history: [
+    historyEvent(a, 'financier_needs_information', {missing_documents: [text], internal_test_extra: 'DO-NOT-RENDER-ARBITRARY-EVIDENCE'}, text),
+    {...historyEvent(a, 'customer_offer_selected', {institution_name: 'Synthetic original institution name', offer_amount: 47000, offer_rate: 0, offer_tenure_months: 48}, 'Synthetic previous customer instruction.'), id: 2, actor: ids.other},
+  ]});
+  const history = lenderHistory(page, a.id);
+  await history.locator('summary').click();
+  await expect(history).toContainText(text);
+  await expect(history.locator('img,script,a[href^="http"]')).toHaveCount(0);
+  await expect(history).not.toContainText('DO-NOT-RENDER');
+  await expect(history).toContainText('Synthetic original institution name');
+  await expect(history).toContainText('Other Synthetic Admin');
+  await expect(history).toContainText('RM47,000');
+  expect(await page.evaluate(() => window.historyInjected)).toBeUndefined();
+  await page.evaluate(() => window.__financeFixture.auth('USER_UPDATED', {user: {id: 'different-authenticated-user'}}));
+  await expectPrivateUICleared(page);
+  await expect(page.locator('[data-application-history], #financeCaseHistory')).toHaveCount(0);
+});
+
+test('lender history has an explicit empty state without borrowing current terms as past evidence', async ({page}) => {
+  const a = application('portal', 'approved');
+  await install(page, {applications: [a]});
+  const history = lenderHistory(page, a.id);
+  await history.locator('summary').click();
+  await expect(history).toContainText('No application events recorded yet.');
+  await expect(history).not.toContainText('RM55,000');
+});
+
+const calls = (page, method) => page.evaluate(method => window.__financeFixture.calls.filter(call => call.method === method), method);
+const state = page => page.evaluate(() => ({financeCase: window.__financeFixture.financeCase, applications: window.__financeFixture.applications}));
+const summary = (parent, name) => parent.locator('summary').filter({hasText: name});
+
+async function install(page, options = {}, source = 'intake', ready = true) {
+  await page.addInitScript(initializeFinancingFixture, fixture(options));
+  await page.route('**/financing-data.js*', route => route.fulfill({contentType: 'text/javascript', body: financingDataMock()}));
+  await page.goto(`/financing-case.html?source=${source}&id=${ids.source}`);
+  if (ready) await expect(page.getByRole('heading', {name: 'Synthetic test applicant', exact: true})).toBeVisible();
+}
+async function expectNoOverflow(page) {
+  await expect.poll(() => page.evaluate(() => ({
+    viewport: innerWidth, width: document.documentElement.scrollWidth,
+  }))).toEqual({viewport: page.viewportSize().width, width: page.viewportSize().width});
+}
+async function release(page, method, settled = 1) {
+  await page.evaluate(method => window.__financeFixture.release(method), method);
+  await expect.poll(() => page.evaluate(method => window.__financeFixture.settled[method] || 0, method)).toBe(settled);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+async function expectPrivateUICleared(page) {
+  await expect(page.getByRole('link', {name: /staff sign in/i})).toBeVisible();
+  await expect(page.locator('#financeMain')).not.toContainText('Synthetic');
+  await expect(page.locator('#financeMain form, .financeApplication, [data-file]')).toHaveCount(0);
+  await expect(page.locator('#financeFilePreview')).not.toBeVisible();
+  await expect(page.locator('#financeFilePreview canvas, #financeFilePreview img, #financeFilePreview a[download]')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__financeFixture.liveURLs.size)).toBe(0);
+}
+// Match the computed accessible name, not a wrapping label's raw descendant
+// text: nested select options and server-rendered textarea contents are text
+// descendants but are correctly excluded from the control's accessible name.
+async function fillDraft(page, channel) {
+  await summary(page, 'Add an institution application').click();
+  const draft = page.locator('form[data-action="save-application"][data-id=""]');
+  await draft.getByRole('combobox', {name: 'Bank / credit company', exact: true}).selectOption(ids[channel]);
+  const channelSelect = draft.getByRole('combobox', {name: 'Submission channel', exact: true});
+  await expect(channelSelect).toHaveValue('');
+  await expect(channelSelect).toHaveAttribute('required', '');
+  await channelSelect.selectOption(channel);
+  await draft.getByRole('checkbox', {name: 'synthetic-identity.pdf', exact: true}).check();
+  if (channel === 'email') {
+    await draft.getByRole('textbox', {name: 'Email subject (email only)', exact: true}).fill('Synthetic email subject');
+    await draft.getByRole('textbox', {name: 'Email message (email only)', exact: true}).fill('Synthetic prepared email. Attach documents manually.');
+  }
+  return draft;
+}
+
+for (const source of ['intake', 'loan']) {
+  test(`${source}: opening an application is read-only until Start case tracking is pressed`, async ({page}) => {
+    await install(page, {role: 'sales', tracking: false, handed: false}, source);
+    expect(await calls(page, 'start')).toEqual([]);
+    await expect(page.getByRole('button', {name: 'Start case tracking', exact: true})).toBeVisible();
+    await expect(form(page, 'review')).toHaveCount(0);
+    await page.getByRole('button', {name: 'Start case tracking', exact: true}).click();
+    await expect(form(page, 'review')).toBeVisible();
+    expect((await calls(page, 'start')).map(call => call.args)).toEqual([[source, ids.source]]);
+    await expect(page.getByRole('button', {name: 'Start case tracking', exact: true})).toHaveCount(0);
+  });
+}
+
+test('Salesman records missing documents, checks completeness, and explicitly hands over to a coordinator', async ({page}) => {
+  await install(page, {role: 'sales', handed: false});
+  let review = form(page, 'review');
+  await review.getByRole('textbox', {name: 'Missing items, one per line', exact: true}).fill('Latest statement month\nClear back of identity document');
+  await review.getByRole('textbox', {name: 'Review / customer follow-up note', exact: true}).fill('Synthetic review: ask customer through approved channel.');
+  await review.getByRole('button', {name: 'Save completeness review', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Items to follow up.', exact: true})).toBeVisible();
+  await expect(form(page, 'handoff')).toHaveCount(0);
+  expect((await state(page)).financeCase.review_state).toBe('needs_information');
+  expect((await calls(page, 'review'))[0].args[1].missing_items).toEqual(['Latest statement month', 'Clear back of identity document']);
+  await expect(page.getByText(/no message has been sent automatically/)).toBeVisible();
+
+  review = form(page, 'review');
+  await review.getByRole('textbox', {name: 'Missing items, one per line', exact: true}).fill('');
+  await review.getByRole('textbox', {name: 'Review / customer follow-up note', exact: true}).fill('All required synthetic documents checked.');
+  await review.locator('[name="details"]').check();
+  await review.locator('[name="documents"]').check();
+  await review.getByRole('button', {name: 'Save completeness review', exact: true}).click();
+  const handoff = form(page, 'handoff');
+  await expect(handoff).toBeVisible();
+  await handoff.getByRole('combobox', {name: 'Receiving coordinator', exact: true}).selectOption(ids.coordinator);
+  await handoff.getByRole('textbox', {name: 'Handover note', exact: true}).fill('Synthetic complete package ready for independent lender applications.');
+  await handoff.getByRole('button', {name: 'Hand over complete case →', exact: true}).click();
+  expect(await calls(page, 'handoff')).toEqual([]);
+  await handoff.locator('[name="access"]').check();
+  await handoff.getByRole('button', {name: 'Hand over complete case →', exact: true}).click();
+  await expect(handoff).toHaveCount(0);
+  expect((await calls(page, 'handoff'))[0].args.slice(1)).toEqual([ids.coordinator, 'Synthetic complete package ready for independent lender applications.']);
+  await expect(page.locator('summary').filter({hasText: 'Add an institution application'})).toHaveCount(0);
+});
+
+test('Admin creates independent portal/email drafts and email remains a manual attachment checklist', async ({page}, testInfo) => {
+  await install(page);
+  await expect(form(page, 'review')).toHaveCount(0);
+  await expect(form(page, 'institution')).toHaveCount(0);
+  const portalDraft = await fillDraft(page, 'portal');
+  await portalDraft.getByRole('button', {name: 'Create application draft', exact: true}).click();
+  await expect(page.locator('.financeApplication')).toHaveCount(1);
+  const emailDraft = await fillDraft(page, 'email');
+  await emailDraft.getByRole('textbox', {name: 'Institution-specific missing documents, one per line', exact: true}).fill('Synthetic additional employment letter');
+  await emailDraft.getByRole('button', {name: 'Create application draft', exact: true}).click();
+  await expect(page.locator('.financeApplication')).toHaveCount(2);
+  const applications = (await state(page)).applications;
+  expect(applications.map(a => [a.channel, a.status, a.submitted_at])).toEqual([['portal', 'draft', null], ['email', 'draft', null]]);
+  expect(applications[0].missing_documents).toEqual([]);
+  expect(applications[1].missing_documents).toEqual(['Synthetic additional employment letter']);
+  expect(applications[0].id).not.toBe(applications[1].id);
+  expect(await calls(page, 'recordSubmission')).toEqual([]);
+  const portal = card(page, applications[0].id), email = card(page, applications[1].id);
+  await expect(portal.getByRole('button', {name: /Open configured lender portal/})).toHaveCount(0);
+  await summary(portal, 'Review before submission').click();
+  const review = form(portal, 'review-application');
+  await review.locator('[name="note"]').fill('Synthetic destination and portal package checked.');
+  await review.locator('[name="review"]').check();
+  await review.getByRole('button', {name: 'Mark reviewed, not submitted', exact: true}).click();
+  await expect(portal.getByRole('button', {name: /Open configured lender portal/})).toHaveAttribute('data-portal', applications[0].id);
+  await summary(email, 'Review prepared email & attachment checklist').click();
+  const text = email.getByRole('textbox', {name: 'Prepared email review', exact: true});
+  await expect(text).toBeVisible();
+  await expect(text).toHaveValue(/To: financing@example.test\nSubject: Synthetic email subject/);
+  await expect(text).toHaveValue(/Attachment checklist \(attach these files manually\):\n- synthetic-identity.pdf/);
+  await expect(text).not.toHaveValue(/- synthetic-statement.pdf/);
+  await expect(text).toHaveValue(/Prepared only\. This does not send email or attach files\./);
+  await expect(text).toHaveAttribute('readonly', '');
+  await expect(page.locator('a[href^="mailto:"], button[data-send], form[action^="http"]')).toHaveCount(0);
+  await expect(page.getByRole('button', {name: /^(send email|submit to lender|send now)$/i})).toHaveCount(0);
+  await expectNoOverflow(page);
+  await page.screenshot({path: testInfo.outputPath(`synthetic-admin-multi-application-${testInfo.project.name}.png`), fullPage: true});
+});
+
+test('review is explicitly confirmed and never marks a draft as submitted', async ({page}) => {
+  const a = application();
+  await install(page, {applications: [a]});
+  const view = card(page, a.id);
+  await expect(form(view, 'submission')).toHaveCount(0);
+  await summary(view, 'Review before submission').click();
+  const review = form(view, 'review-application');
+  await review.getByRole('textbox', {name: 'Document and destination review note', exact: true}).fill('Synthetic destination and file checklist checked.');
+  await review.getByRole('button', {name: 'Mark reviewed, not submitted', exact: true}).click();
+  expect(await calls(page, 'reviewApplication')).toEqual([]);
+  await review.locator('[name="review"]').check();
+  await review.getByRole('button', {name: 'Mark reviewed, not submitted', exact: true}).click();
+  await expect(view.locator('.financeDraftBadge')).toHaveText('Reviewed, not submitted');
+  expect((await state(page)).applications[0].submitted_at).toBeNull();
+  expect(await calls(page, 'recordSubmission')).toEqual([]);
+  await expect(view.locator('dd').filter({hasText: 'Not recorded'})).toHaveCount(2);
+});
+
+for (const channel of ['portal', 'email']) {
+  test(`${channel}: actual submission requires time, reference, evidence, and personal confirmation`, async ({page}) => {
+    const a = application(channel, 'ready');
+    await install(page, {applications: [a]});
+    const view = card(page, a.id);
+    await summary(view, `Record an actual ${channel === 'email' ? 'email sent' : 'portal submission'}`).click();
+    const submission = form(view, 'submission'), submit = submission.getByRole('button', {name: 'Record completed submission', exact: true});
+    await submission.locator('[name="time"]').fill('');
+    await submit.click();
+    expect(await calls(page, 'recordSubmission')).toEqual([]);
+    await submission.locator('[name="time"]').fill('2026-01-03T10:25');
+    await submit.click();
+    expect(await calls(page, 'recordSubmission')).toEqual([]);
+    await submission.locator('[name="reference"]').fill(`SYNTHETIC-${channel}-ref`);
+    await submit.click();
+    expect(await calls(page, 'recordSubmission')).toEqual([]);
+    await submission.locator('[name="evidence"]').fill(channel === 'email' ? 'Synthetic sent-message ID verified with recipient and attachment list.' : 'Synthetic portal completed result and reference verified.');
+    await submit.click();
+    expect(await calls(page, 'recordSubmission')).toEqual([]);
+    await submission.locator('[name="confirmed"]').check();
+    await submission.locator('[name="time"]').fill('2099-01-01T10:25');
+    await submit.click();
+    await expect(page.getByRole('alert')).toContainText('not a future date');
+    expect(await calls(page, 'recordSubmission')).toEqual([]);
+    await expect(submission.locator('[name="reference"]')).toHaveValue(`SYNTHETIC-${channel}-ref`);
+    await submission.locator('[name="time"]').fill('2026-01-03T10:25');
+    await expectNoOverflow(page);
+    await submit.click();
+    await expect(view.locator('.financeDraftBadge')).toHaveText('Submitted');
+    const recorded = await calls(page, 'recordSubmission');
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].args[1]).toEqual({submitted_at: '2026-01-03T10:25:00.000Z', external_reference: `SYNTHETIC-${channel}-ref`, evidence: channel === 'email' ? 'Synthetic sent-message ID verified with recipient and attachment list.' : 'Synthetic portal completed result and reference verified.'});
+    await expect(form(view, 'submission')).toHaveCount(0);
+    await expect(view).toContainText(`SYNTHETIC-${channel}-ref`);
+  });
+}
+
+test('only an approved offer can be recorded as the customer choice with explicit instructions', async ({page}) => {
+  const portal = application('portal', 'submitted'), email = application('email', 'under_review');
+  await install(page, {applications: [portal, email]});
+  await expect(form(page, 'select')).toHaveCount(0);
+  const view = card(page, portal.id);
+  await summary(view, 'Record lender follow-up / offer').click();
+  const outcome = form(view, 'outcome');
+  await outcome.getByRole('combobox', {name: 'Lender-reported status', exact: true}).selectOption('approved');
+  await outcome.locator('[name="amount"]').fill('55000');
+  await outcome.locator('[name="rate"]').fill('3.25');
+  await outcome.locator('[name="tenure"]').fill('60');
+  await outcome.locator('[name="note"]').fill('Synthetic lender response: approved, flat annual rate; conditions verified externally.');
+  await outcome.getByRole('button', {name: 'Record follow-up', exact: true}).click();
+  await expect(view.locator('.financeDraftBadge')).toHaveText('Approved');
+  await expect(card(page, email.id).locator('.financeDraftBadge')).toHaveText('Under review');
+  await expect(form(card(page, email.id), 'select')).toHaveCount(0);
+  await summary(view, 'Record this as the customer’s selected offer').click();
+  const select = form(view, 'select'), submit = select.getByRole('button', {name: 'Record customer-selected offer', exact: true});
+  await submit.click();
+  expect(await calls(page, 'selectOffer')).toEqual([]);
+  await select.locator('[name="instruction"]').fill('Synthetic customer explicitly selected this approved offer during a verified call.');
+  await submit.click();
+  expect(await calls(page, 'selectOffer')).toEqual([]);
+  await select.locator('[name="choice"]').check();
+  await submit.click();
+  await expect(view.getByText('Customer-selected offer', {exact: true})).toBeVisible();
+  await expect(page.locator('.financeNotice').filter({hasText: 'Customer-selected offer:'})).toContainText('RM55,000 · 3.25% · 60 months');
+  expect((await state(page)).financeCase.selected_application_id).toBe(portal.id);
+  expect((await calls(page, 'selectOffer'))[0].args[1]).toMatchObject({id: portal.id, revision: 2, status: 'approved'});
+  expect((await state(page)).applications[1].status).toBe('under_review');
+  await expect(form(view, 'select')).toHaveCount(0);
+});
+
+for (const role of ['sales', 'office_admin', 'admin']) {
+  test(`unrelated ${role} has no review, handover, application, outcome, choice, or configuration controls`, async ({page}) => {
+    await install(page, {role, userId: ids.other, applications: [application('portal', 'ready'), application('email', 'approved')]});
+    await expect(page.locator('#financeMain form')).toHaveCount(0);
+    await expect(page.locator('summary').filter({hasText: 'Add an institution application'})).toHaveCount(0);
+    await expect(page.locator('summary').filter({hasText: 'Institution settings'})).toHaveCount(0);
+    expect((await calls(page, 'load')).length).toBe(1);
+  });
+}
+
+test('only Super Admin sees institution configuration controls', async ({page}) => {
+  await install(page, {role: 'super_admin'});
+  await summary(page, 'Institution settings · Super Admin').click();
+  await expect(form(page, 'institution')).toHaveCount(3);
+  await summary(page, 'Add a verified institution').click();
+  await expect(page.getByRole('textbox', {name: 'Verified HTTPS portal URL', exact: true}).last()).toBeVisible();
+});
+
+test('repeated draft submission is locked until completion and creates only one application', async ({page}) => {
+  await install(page, {defer: ['saveApplication']});
+  const draft = await fillDraft(page, 'portal');
+  await draft.getByRole('button', {name: 'Create application draft', exact: true}).click();
+  await expect(page.locator('#financeMain')).toHaveAttribute('aria-busy', 'true');
+  await expect(draft.getByRole('button', {name: 'Create application draft', exact: true})).toBeDisabled();
+  await draft.evaluate(node => {node.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true})); node.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));});
+  expect(await calls(page, 'saveApplication')).toHaveLength(1);
+  await release(page, 'saveApplication');
+  await expect(page.locator('.financeApplication')).toHaveCount(1);
+  expect((await state(page)).applications).toHaveLength(1);
+});
+
+test('save failure preserves every entered field and allows a deliberate retry', async ({page}) => {
+  await install(page);
+  await page.evaluate(() => {window.__financeFixture.failures.saveApplication = 'Synthetic revision conflict. Review and retry.';});
+  const draft = await fillDraft(page, 'email');
+  await draft.getByRole('textbox', {name: 'Internal application note', exact: true}).fill('Keep this synthetic draft note.');
+  await draft.getByRole('button', {name: 'Create application draft', exact: true}).click();
+  await expect(page.getByRole('alert')).toHaveText('Synthetic revision conflict. Review and retry.');
+  await expect(draft.getByRole('combobox', {name: 'Bank / credit company', exact: true})).toHaveValue(ids.email);
+  await expect(draft.getByRole('combobox', {name: 'Submission channel', exact: true})).toHaveValue('email');
+  await expect(draft.getByRole('textbox', {name: 'Email subject (email only)', exact: true})).toHaveValue('Synthetic email subject');
+  await expect(draft.getByRole('textbox', {name: 'Email message (email only)', exact: true})).toHaveValue('Synthetic prepared email. Attach documents manually.');
+  await expect(draft.getByRole('textbox', {name: 'Internal application note', exact: true})).toHaveValue('Keep this synthetic draft note.');
+  await expect(draft.getByRole('checkbox', {name: 'synthetic-identity.pdf', exact: true})).toBeChecked();
+  await expect(draft.getByRole('button', {name: 'Create application draft', exact: true})).toBeEnabled();
+  await expectNoOverflow(page);
+  await page.evaluate(() => {delete window.__financeFixture.failures.saveApplication;});
+  await draft.getByRole('button', {name: 'Create application draft', exact: true}).click();
+  await expect(page.locator('.financeApplication')).toHaveCount(1);
+  expect(await calls(page, 'saveApplication')).toHaveLength(2);
+});
+
+for (const event of ['SIGNED_OUT', 'USER_UPDATED']) {
+  for (const pending of ['who', 'load', 'download']) {
+    test(`${event}: a pending ${pending} cannot restore sensitive case data`, async ({page}) => {
+      await install(page, {applications: [application('email', 'ready')], defer: [pending]}, 'intake', pending === 'download');
+      if (pending === 'download') {
+        await summary(card(page, application('email').id), 'Review prepared email & attachment checklist').click();
+        await page.locator(`[data-file="${ids.file}"]`).click();
+        await expect(page.locator('#financeFilePreview')).toBeVisible();
+      }
+      await expect.poll(() => page.evaluate(method => window.__financeFixture.pending.filter(item => item.method === method).length, pending)).toBe(1);
+      await page.evaluate(event => window.__financeFixture.auth(event, event === 'SIGNED_OUT' ? null : {user: {id: 'different-authenticated-user'}}), event);
+      if (pending === 'who' && event === 'USER_UPDATED') {
+        await expect(page.locator('#financeMain')).not.toContainText('Synthetic');
+        expect(await calls(page, 'load')).toEqual([]);
+      } else await expectPrivateUICleared(page);
+      await release(page, pending);
+      await expectPrivateUICleared(page);
+      if (pending === 'who') expect(await calls(page, 'load')).toEqual([]);
+    });
+  }
+}
+
+test('Sign out clears a rendered PDF, prepared email, and private object URLs', async ({page}) => {
+  const a = application('email', 'ready');
+  await install(page, {applications: [a]});
+  await summary(card(page, a.id), 'Review prepared email & attachment checklist').click();
+  await page.locator(`[data-file="${ids.file}"]`).click();
+  await expect(page.locator('#financeFilePreview canvas')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__financeFixture.liveURLs.size)).toBe(1);
+  // A modal blocks the header button, so use the actual auth callback as the
+  // backend would on expiration; the ordinary header button has its own test.
+  await page.evaluate(() => window.__financeFixture.auth('SIGNED_OUT', null));
+  await expectPrivateUICleared(page);
+});
+
+test('Sign out button clears the case while a save is pending', async ({page}) => {
+  await install(page, {defer: ['saveApplication']});
+  const draft = await fillDraft(page, 'email');
+  await draft.getByRole('button', {name: 'Create application draft', exact: true}).click();
+  await answerDiscard(page,()=>page.getByRole('button', {name: 'Sign out', exact: true}).click(),true);
+  await expectPrivateUICleared(page);
+  await release(page, 'saveApplication');
+  await expectPrivateUICleared(page);
+  expect(await calls(page, 'signOut')).toHaveLength(1);
+});
+
+
+test('coordinator assigns and reassigns the Admin but cannot process lender applications', async ({page}) => {
+  await install(page, {role: 'office_admin', userId: ids.coordinator, assigned: false, applications: [application('portal', 'ready'), application('email', 'approved')]});
+  await expect(page.locator('#financeMain form')).toHaveCount(1);
+  await expect(form(page, 'assign-admin')).toBeVisible();
+  await expect(page.locator('summary').filter({hasText: 'Add an institution application'})).toHaveCount(0);
+  await expect(form(page, 'submission')).toHaveCount(0);
+  await expect(form(page, 'outcome')).toHaveCount(0);
+  await expect(form(page, 'select')).toHaveCount(0);
+  await expect(page.getByRole('button', {name: /Open configured lender portal/})).toHaveCount(0);
+  let assign = form(page, 'assign-admin');
+  await assign.getByRole('combobox', {name: 'Responsible Submission Admin', exact: true}).selectOption(ids.office);
+  await assign.getByRole('textbox', {name: 'Assignment / reassignment reason', exact: true}).fill('Synthetic initial assignment to available submission staff.');
+  await assign.getByRole('button', {name: 'Save Admin assignment', exact: true}).click();
+  expect(await calls(page, 'assignAdmin')).toEqual([]);
+  await assign.locator('[name="access"]').check();
+  await assign.getByRole('button', {name: 'Save Admin assignment', exact: true}).click();
+  await expect.poll(async () => (await state(page)).financeCase.office_admin).toBe(ids.office);
+  await expect(page.locator('#financeMain form')).toHaveCount(1);
+  assign = form(page, 'assign-admin');
+  await assign.getByRole('combobox', {name: 'Responsible Submission Admin', exact: true}).selectOption(ids.other);
+  await assign.getByRole('textbox', {name: 'Assignment / reassignment reason', exact: true}).fill('Synthetic reassignment for workload coverage.');
+  await assign.locator('[name="access"]').check();
+  await assign.getByRole('button', {name: 'Save Admin assignment', exact: true}).click();
+  await expect.poll(async () => (await state(page)).financeCase.office_admin).toBe(ids.other);
+  expect((await state(page)).financeCase.coordinator).toBe(ids.coordinator);
+  expect((await calls(page, 'assignAdmin')).map(call => call.args[1])).toEqual([ids.office, ids.other]);
+  await expect(page.locator('#financeMain form')).toHaveCount(1);
+});
+
+test('global coordinator can route another receiving coordinator’s handed-over case without submission powers', async ({page}) => {
+  await install(page, {role: 'office_admin', userId: ids.coordinator, caseOverrides: {coordinator: ids.other}, applications: [application('portal', 'ready')]});
+  const assign = form(page, 'assign-admin');
+  await expect(assign).toBeVisible();
+  await expect(page.getByText('Your coordinator capability covers all submitted loan cases.', {exact: false})).toBeVisible();
+  await expect(form(page, 'submission')).toHaveCount(0);
+  await expect(form(page, 'outcome')).toHaveCount(0);
+  await expect(page.getByRole('button', {name: /Open configured lender portal/})).toHaveCount(0);
+  await assign.getByRole('combobox', {name: 'Responsible Submission Admin', exact: true}).selectOption(ids.other);
+  await assign.getByRole('textbox', {name: 'Assignment / reassignment reason', exact: true}).fill('Synthetic global coordinator workload reassignment.');
+  await assign.locator('[name="access"]').check();
+  await assign.getByRole('button', {name: 'Save Admin assignment', exact: true}).click();
+  await expect.poll(async () => (await state(page)).financeCase.office_admin).toBe(ids.other);
+  expect((await state(page)).financeCase.coordinator).toBe(ids.other);
+  expect(await calls(page, 'assignAdmin')).toHaveLength(1);
+  await expect(form(page, 'assign-admin')).toBeVisible();
+});
+
+for (const source of ['intake', 'loan']) {
+  test(`${source}: global coordinator can review a submitted case before handover but cannot bypass the Salesman check`, async ({page}) => {
+    await install(page, {role: 'office_admin', userId: ids.coordinator, handed: false}, source);
+    await expect(page.getByRole('heading', {name: 'Synthetic test applicant', exact: true})).toBeVisible();
+    await expect(page.locator('[data-file]')).toHaveCount(2);
+    await expect(form(page, 'assign-admin')).toHaveCount(0);
+    await expect(form(page, 'review')).toHaveCount(0);
+    await expect(form(page, 'handoff')).toHaveCount(0);
+    await expect(form(page, 'submission')).toHaveCount(0);
+    expect(await calls(page, 'assignAdmin')).toHaveLength(0);
+  });
+}
+
+test('global coordinator explicitly adopts a legacy handover without changing source or bypassing review', async ({page}) => {
+  const legacy = {office_admin: ids.office, handed_at: '2026-01-02T00:00:00.000Z', status: 'Sent to Office', revision: 7};
+  await install(page, {role: 'office_admin', userId: ids.coordinator, tracking: false, sourceOverrides: legacy});
+  expect(await calls(page, 'adoptLegacy')).toHaveLength(0);
+  expect(await calls(page, 'start')).toHaveLength(0);
+  await expect(page.getByRole('button', {name: 'Start case tracking', exact: true})).toHaveCount(0);
+  await expect(page.getByText('Existing Salesman account', {exact:true})).toBeVisible();
+  await expect(page.getByText(ids.sales, {exact:true})).toBeVisible();
+  await expect(page.getByText('Current Submission Admin account', {exact:true})).toBeVisible();
+  await expect(page.getByText(ids.office, {exact:true})).toBeVisible();
+  const original = await page.evaluate(() => structuredClone(window.__financeFixture.source));
+  const adopt = form(page, 'adopt-legacy');
+  await adopt.getByRole('textbox', {name: 'Reason for adopting this existing handover', exact: true}).fill('Synthetic coordinator reviewed the existing Salesman and Admin mapping.');
+  await adopt.getByRole('button', {name: 'Adopt legacy handover into case tracking', exact: true}).click();
+  expect(await calls(page, 'adoptLegacy')).toHaveLength(0);
+  await adopt.locator('[name="adopt"]').check();
+  await adopt.getByRole('button', {name: 'Adopt legacy handover into case tracking', exact: true}).click();
+  await expect(form(page, 'assign-admin')).toBeVisible();
+  expect((await state(page)).financeCase.office_admin).toBe(ids.office);
+  expect((await state(page)).financeCase.review_state).toBe('pending');
+  expect((await state(page)).financeCase.coordinator).toBe(ids.coordinator);
+  expect(await page.evaluate(() => window.__financeFixture.source)).toEqual(original);
+  expect((await calls(page, 'adoptLegacy'))[0].args[1].revision).toBe(7);
+  await expect(page.locator('summary').filter({hasText: 'Add an institution application'})).toHaveCount(0);
+  await expect(form(page, 'submission')).toHaveCount(0);
+});
+
+for (const role of ['sales','office_admin']) {
+  test(`${role}: legacy adoption is unavailable without global coordinator capability`, async ({page}) => {
+    await install(page, {role, tracking: false, sourceOverrides: {office_admin: ids.office, handed_at: '2026-01-02T00:00:00.000Z', revision: 7}});
+    await expect(form(page, 'adopt-legacy')).toHaveCount(0);
+    await expect(page.getByRole('button', {name: 'Start case tracking', exact: true})).toHaveCount(0);
+    await expect(page.getByText('A configured global loan coordinator or Super Admin must review and explicitly adopt this existing handover.', {exact: true})).toBeVisible();
+    expect(await calls(page, 'adoptLegacy')).toHaveLength(0);
+    expect(await calls(page, 'start')).toHaveLength(0);
+  });
+}
+
+test('coordinator id without active dispatcher capability grants no assignment controls', async ({page}) => {
+  await install(page, {role: 'office_admin', userId: ids.coordinator, dispatcher: false, assigned: false});
+  await expect(page.locator('#financeMain form')).toHaveCount(0);
+});
+
+test('previously assigned Admin has no processing controls after case reassignment', async ({page}) => {
+  await install(page, {caseOverrides: {office_admin: ids.other}, applications: [application('portal', 'ready'), application('email', 'approved')]});
+  await expect(page.locator('#financeMain form')).toHaveCount(0);
+  await expect(page.getByRole('button', {name: /Open configured lender portal/})).toHaveCount(0);
+});
+
+test('stale institution configuration disables destinations and submission until fresh draft review', async ({page}) => {
+  const portal = application('portal', 'ready', {institution_revision: 0});
+  const email = application('email', 'ready', {institution_revision: 0});
+  await install(page, {applications: [portal, email]});
+  await expect(page.locator('.financeNotice').filter({hasText: 'Institution configuration changed or is inactive.'})).toHaveCount(2);
+  await expect(page.getByRole('button', {name: /Open configured lender portal/})).toHaveCount(0);
+  await expect(page.getByRole('textbox', {name: 'Prepared email review', exact: true})).toHaveCount(0);
+  await expect(form(page, 'submission')).toHaveCount(0);
+  await expect(form(page, 'review-application')).toHaveCount(0);
+  const portalView = card(page, portal.id);
+  await summary(portalView, 'Edit prepared application').click();
+  await form(portalView, 'save-application').getByRole('button', {name: 'Save draft changes', exact: true}).click();
+  await expect(portalView.locator('.financeDraftBadge')).toHaveText('Draft');
+  await expect(form(portalView, 'review-application')).toHaveCount(1);
+  await expect(form(portalView, 'submission')).toHaveCount(0);
+  expect((await state(page)).applications[0].institution_revision).toBe(1);
+  expect((await state(page)).applications[1].institution_revision).toBe(0);
+});
+
+test('changing reviewed draft fields invalidates readiness without recording a submission', async ({page}) => {
+  const a = application('email', 'ready');
+  await install(page, {applications: [a]});
+  const view = card(page, a.id);
+  await summary(view, 'Edit prepared application').click();
+  const edit = form(view, 'save-application');
+  await edit.getByRole('textbox', {name: 'Email subject (email only)', exact: true}).fill('Changed synthetic subject requires a new review');
+  await edit.getByRole('button', {name: 'Save draft changes', exact: true}).click();
+  await expect(view.locator('.financeDraftBadge')).toHaveText('Draft');
+  await expect(form(view, 'submission')).toHaveCount(0);
+  expect((await state(page)).applications[0].submitted_at).toBeNull();
+  expect(await calls(page, 'recordSubmission')).toEqual([]);
+});
+
+
+test('repeated completion confirmation records one actual submission while the request is pending', async ({page}) => {
+  const a = application('email', 'ready');
+  await install(page, {applications: [a], defer: ['recordSubmission']});
+  const view = card(page, a.id);
+  await summary(view, 'Record an actual email sent').click();
+  const submission = form(view, 'submission');
+  await submission.locator('[name="time"]').fill('2026-01-03T10:25');
+  await submission.locator('[name="reference"]').fill('SYNTHETIC-ONE-SEND');
+  await submission.locator('[name="evidence"]').fill('Synthetic sent-message receipt with correct recipient and attachment list.');
+  await submission.locator('[name="confirmed"]').check();
+  await submission.getByRole('button', {name: 'Record completed submission', exact: true}).click();
+  await expect(submission.getByRole('button', {name: 'Record completed submission', exact: true})).toBeDisabled();
+  await submission.evaluate(node => {node.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true})); node.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));});
+  expect(await calls(page, 'recordSubmission')).toHaveLength(1);
+  await release(page, 'recordSubmission');
+  await expect(view.locator('.financeDraftBadge')).toHaveText('Submitted');
+  await expect(form(view, 'submission')).toHaveCount(0);
+  expect(await calls(page, 'recordSubmission')).toHaveLength(1);
+});
+
+
+for (const channel of ['portal', 'email']) {
+  test(`${channel}: revalidates prepared destination before opening or revealing it`, async ({page}) => {
+    const a = application(channel, 'ready');
+    await install(page, {applications: [a]});
+    await page.evaluate(() => {window.__financeFixture.defer.push('load');});
+    const view = card(page, a.id);
+    if (channel === 'portal') await view.getByRole('button', {name: /Open configured lender portal/}).click();
+    else await summary(view, 'Review prepared email & attachment checklist').click();
+    await expect.poll(async () => (await calls(page, 'load')).length).toBe(2);
+    expect(await page.evaluate(() => window.__financeFixture.openedWindows)).toEqual(channel === 'portal' ? [['about:blank', '_blank']] : []);
+    expect(await page.evaluate(() => window.__financeFixture.lenderNavigations)).toEqual([]);
+    if (channel === 'portal') expect(await page.evaluate(() => window.__financeFixture.popups[0])).toMatchObject({opener: null, closed: false, navigations: []});
+    if (channel === 'email') await expect(view.getByRole('textbox', {name: 'Prepared email review', exact: true})).not.toBeVisible();
+    await release(page, 'load', 2);
+    if (channel === 'portal') {
+      await expect.poll(() => page.evaluate(() => window.__financeFixture.lenderNavigations)).toEqual(['https://portal.example.test/financing']);
+      expect(await page.evaluate(() => window.__financeFixture.popups[0])).toMatchObject({opener: null, closed: false, navigations: ['https://portal.example.test/financing']});
+    } else await expect(view.getByRole('textbox', {name: 'Prepared email review', exact: true})).toBeVisible();
+    expect(await calls(page, 'recordSubmission')).toEqual([]);
+  });
+
+  for (const changed of ['institution', 'application', 'case']) {
+    test(`${channel}: a live ${changed} revision change blocks the stale prepared destination`, async ({page}) => {
+      const a = application(channel, 'ready');
+      await install(page, {applications: [a]});
+      await page.evaluate(({changed, institutionId}) => {
+        const s = window.__financeFixture;
+        if (changed === 'institution') s.institutions.find(i => i.id === institutionId).revision++;
+        else if (changed === 'application') s.applications[0].revision++;
+        else s.financeCase.revision++;
+      }, {changed, institutionId: ids[channel]});
+      const view = card(page, a.id);
+      if (channel === 'portal') await view.getByRole('button', {name: /Open configured lender portal/}).click();
+      else await summary(view, 'Review prepared email & attachment checklist').click();
+      await expect(page.getByRole('alert')).toContainText('Case or institution configuration changed.');
+      expect(await calls(page, 'load')).toHaveLength(2);
+      expect(await page.evaluate(() => window.__financeFixture.openedWindows)).toEqual(channel === 'portal' ? [['about:blank', '_blank']] : []);
+      expect(await page.evaluate(() => window.__financeFixture.lenderNavigations)).toEqual([]);
+      if (channel === 'portal') expect(await page.evaluate(() => window.__financeFixture.popups[0])).toMatchObject({opener: null, closed: true, navigations: []});
+      if (channel === 'email') {
+        await expect(view.locator('details[data-email]')).not.toHaveAttribute('open', '');
+        await expect(view.getByRole('textbox', {name: 'Prepared email review', exact: true})).not.toBeVisible();
+      }
+      expect(await calls(page, 'recordSubmission')).toEqual([]);
+      if (changed === 'institution') {
+        await page.getByRole('button', {name: 'Refresh case', exact: true}).click();
+        await expect(view).toContainText('Institution configuration changed or is inactive.');
+        await expect(view.getByRole('button', {name: /Open configured lender portal/})).toHaveCount(0);
+        await expect(view.locator('details[data-email]')).toHaveCount(0);
+      }
+    });
+  }
+
+  test(`${channel}: sign out during destination revalidation prevents late opening or email reveal`, async ({page}) => {
+    const a = application(channel, 'ready');
+    await install(page, {applications: [a]});
+    await page.evaluate(() => {window.__financeFixture.defer.push('load');});
+    const view = card(page, a.id);
+    if (channel === 'portal') await view.getByRole('button', {name: /Open configured lender portal/}).click();
+    else await summary(view, 'Review prepared email & attachment checklist').click();
+    await expect.poll(async () => (await calls(page, 'load')).length).toBe(2);
+    await page.getByRole('button', {name: 'Sign out', exact: true}).click();
+    await expectPrivateUICleared(page);
+    await release(page, 'load', 2);
+    await expectPrivateUICleared(page);
+    expect(await page.evaluate(() => window.__financeFixture.openedWindows)).toEqual(channel === 'portal' ? [['about:blank', '_blank']] : []);
+    expect(await page.evaluate(() => window.__financeFixture.lenderNavigations)).toEqual([]);
+    if (channel === 'portal') expect(await page.evaluate(() => window.__financeFixture.popups[0])).toMatchObject({opener: null, closed: true, navigations: []});
+  });
+}
+
+test('leaving the page hides prepared email and returning requires a fresh destination check', async ({page}) => {
+  const a = application('email', 'ready');
+  await install(page, {applications: [a]});
+  const view = card(page, a.id), email = view.getByRole('textbox', {name: 'Prepared email review', exact: true});
+  await summary(view, 'Review prepared email & attachment checklist').click();
+  await expect(email).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+    window.__financeFixture.institutions.find(i => i.kind === 'credit_company').revision++;
+  });
+  await expect(email).not.toBeVisible();
+  await expect(view.locator('details[data-email]')).not.toHaveAttribute('open', '');
+  await summary(view, 'Review prepared email & attachment checklist').click();
+  await expect(page.getByRole('alert')).toContainText('Case or institution configuration changed.');
+  await expect(email).not.toBeVisible();
+  expect(await calls(page, 'load')).toHaveLength(3);
+});
+
+
+test('blocked portal popup shows a recoverable message without verifying or navigating a destination', async ({page}) => {
+  const a = application('portal', 'ready');
+  await install(page, {applications: [a]});
+  await page.evaluate(() => {window.__financeFixture.popupBlocked = true;});
+  const open = card(page, a.id).getByRole('button', {name: /Open configured lender portal/});
+  await open.click();
+  await expect(page.getByRole('alert')).toHaveText('The browser blocked the portal tab. Allow popups for E2 and try again.');
+  await expect(open).toBeEnabled();
+  expect(await calls(page, 'load')).toHaveLength(1);
+  expect(await page.evaluate(() => window.__financeFixture.openedWindows)).toEqual([['about:blank', '_blank']]);
+  expect(await page.evaluate(() => window.__financeFixture.popups)).toEqual([]);
+  expect(await page.evaluate(() => window.__financeFixture.lenderNavigations)).toEqual([]);
+  expect(await calls(page, 'recordSubmission')).toEqual([]);
+});
+
+function registeredListMock(dispatcher = true) {
+  const userId = dispatcher ? ids.coordinator : ids.office;
+  const rows = [{id:ids.source,vehicle_summary:{name:'Synthetic registered vehicle',plate:'TEST ONLY',price:60000},details:{name:'Synthetic registered applicant'},status:'Submitted to E2',assigned_sales:dispatcher?ids.sales:ids.office,submitted_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:00:00Z',revision:1}];
+  return `
+    export const check = r => { if(r.error) throw r.error; return r.data; };
+    const rows = ${JSON.stringify(rows)};
+    export const db = {
+      auth: { getSession: async () => ({data:{session:{user:{id:${JSON.stringify(userId)}}}}}),
+        onAuthStateChange(callback) {window.__registeredAuth=callback;},
+        signOut: async () => {window.__registeredAuth('SIGNED_OUT',null);return {data:null};}},
+      rpc: async name => {if(name==='e2_is_super_admin')return {data:false};if(name==='e2_finance_is_dispatcher')return {data:${dispatcher}};throw Error('Unexpected mutation in read-only registered-list fixture: '+name);},
+      from(table) {const q={select(){return q},eq(){return q},not(){return q},order(){return q},range(){return q},
+        single:async()=>({data:table==='staff_memberships'?{role:'office_admin',active:true}:rows[0]}),
+        then(resolve,reject){return Promise.resolve({data:table==='loan_events'?[]:rows}).then(resolve,reject)}};return q;}
+    };`;
+}
+for (const dispatcher of [true,false]) {
+  // Parse the mock even if CI cannot launch its browser.
+  await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(registeredListMock(dispatcher))}`);
+}
+
+test('global coordinator registered-loan list exposes read access without unrelated legacy progress controls', async ({page}) => {
+  await page.route('**/e2-data.js*', route=>route.fulfill({contentType:'text/javascript',body:registeredListMock(true)}));
+  await page.goto('/loans.html');
+  await expect(page.getByText('All submitted registered loan cases are visible to your coordinator capability.',{exact:false})).toBeVisible();
+  await page.locator(`[data-loan="${ids.source}"]`).click();
+  await expect(page.getByRole('heading',{name:'Synthetic registered applicant',exact:true})).toBeVisible();
+  await expect(page.locator('#statusLoan,#assignLoan')).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Review & submit financing case ↗',exact:true})).toHaveAttribute('href',`financing-case.html?source=loan&id=${ids.source}`);
+  await page.evaluate(()=>window.__registeredAuth('USER_UPDATED',{user:{id:'different-synthetic-account'}}));
+  await expect(page.getByRole('link',{name:'Staff sign in ↗',exact:true})).toBeVisible();
+  await expect(page.locator('#staffLoans')).not.toContainText('Synthetic registered applicant');
+});
+
+test('assigned legacy registered-loan Admin keeps their own permitted follow-up controls', async ({page}) => {
+  await page.route('**/e2-data.js*', route=>route.fulfill({contentType:'text/javascript',body:registeredListMock(false)}));
+  await page.goto('/loans.html');
+  await expect(page.getByText('Submitted applications within your assigned access.',{exact:false})).toBeVisible();
+  await page.locator(`[data-loan="${ids.source}"]`).click();
+  await expect(page.locator('#statusLoan')).toBeVisible();
+  await expect(page.locator('#assignLoan')).toHaveCount(0);
+});
+
+
+test('follow-up schedule, completion, cancellation and history retain dates and revisions',async({page},info)=>{
+ await install(page,{applications:[application('portal','under_review')]});
+ const open=()=>page.getByText('Follow-up date / 跟进安排',{exact:true}).click();
+ await open();let f=form(page,'followup');
+ await f.locator('[name="next_date"]').fill('2026-12-08');await f.locator('[name="note"]').fill('Synthetic call bank tomorrow for an update.');await f.getByRole('button').click();
+ await expect(page.locator('#financeUnsaved')).toBeHidden();expect((await calls(page,'saveFollowup'))[0].args[1]).toEqual({action:'schedule',next_date:'2026-12-08',note:'Synthetic call bank tomorrow for an update.'});
+ await open();f=form(page,'followup');await f.locator('[name="action"]').selectOption('complete');await expect(f.locator('[name="next_date"]')).toHaveValue('');
+ await f.locator('[name="next_date"]').fill('2026-12-09');await f.locator('[name="note"]').fill('Synthetic bank contacted; awaiting reply tomorrow.');await f.getByRole('button').click();
+ expect((await calls(page,'saveFollowup'))[1].args[0].revision).toBe(2);
+ await page.locator('[data-application-history] summary').click();await expect(page.locator('[data-application-history]')).toContainText('2026-12-08');await expect(page.locator('[data-application-history]')).toContainText('2026-12-09');
+ await page.screenshot({path:info.outputPath('followup-date-history.png'),fullPage:true});
+ await open();f=form(page,'followup');await f.locator('[name="action"]').selectOption('cancel');await expect(f.locator('[name="next_date"]')).toBeDisabled();await f.locator('[name="note"]').fill('Synthetic reminder cancelled for documented reason.');await f.getByRole('button').click();
+ expect((await calls(page,'saveFollowup'))[2].args[1].next_date).toBeNull();await expect(page.locator('.financeApplication')).toContainText('Not scheduled /');
+});
+
+test('failed follow-up save retains date and note with unsaved protection',async({page})=>{
+ await install(page,{applications:[application('portal','submitted')]});await page.getByText('Follow-up date / 跟进安排',{exact:true}).click();const f=form(page,'followup');
+ await f.locator('[name="next_date"]').fill('2026-12-08');await f.locator('[name="note"]').fill('Synthetic pending work must be retained.');await page.evaluate(()=>window.__financeFixture.failures.saveFollowup='Application changed. Reload before saving.');
+ await f.getByRole('button').click();await expect(page.locator('#financeError')).toContainText('Application changed');await expect(f.locator('[name="next_date"]')).toHaveValue('2026-12-08');
+ await answerDiscard(page,()=>page.getByRole('button',{name:'Refresh case',exact:true}).click(),false);await expect(f.locator('[name="note"]')).toHaveValue('Synthetic pending work must be retained.');
+});
+
+test('follow-up writes hidden from Salesman, coordinator and terminal bank states',async({page})=>{
+ for(const data of [{role:'sales'},{role:'office_admin',userId:ids.coordinator},{role:'admin'},...['draft','ready','approved','rejected','withdrawn'].map(status=>({applications:[application('portal',status)]}))]){
+  await install(page,{applications:[application('portal','submitted')],...data});await expect(form(page,'followup')).toHaveCount(0);
  }
- await as(owner);await row('select * from public.e2_configure_finance_dispatcher($1,false,3)',[admin]);await as(admin);await rejected(()=>adopt('intake',legacyGuest,legacyBeforeAdoption.revision),'Capability revocation immediately removes legacy adoption ability');await as(owner);await row('select * from public.e2_configure_finance_dispatcher($1,true,4)',[admin]);
- await as(admin);let adoptedLegacy=await adopt('intake',legacyGuest,legacyBeforeAdoption.revision);check(adoptedLegacy.salesperson,legacyBeforeAdoption.salesperson,'Explicit legacy adoption preserves original Salesman');check(adoptedLegacy.office_admin,legacyBeforeAdoption.office_admin,'Explicit legacy adoption preserves original Submission Admin');check(adoptedLegacy.handed_at.toISOString(),new Date(legacyBeforeAdoption.handed_at).toISOString(),'Explicit legacy adoption preserves original handover timestamp');check(adoptedLegacy.coordinator,admin,'Explicit legacy adoption records responsible coordinator by authenticated ID');check([adoptedLegacy.review_state,adoptedLegacy.reviewed_by,adoptedLegacy.reviewed_at,adoptedLegacy.reviewed_content_revision],['pending',null,null,null],'Legacy adoption starts pending without inventing prior completeness evidence');check(await scalar('select to_jsonb(s) from public.intake_submissions s where id=$1',[legacyGuest]),legacyBeforeAdoption,'Legacy adoption leaves every source field and source revision unchanged');check(await scalar('select count(*)::int from public.finance_applications where case_id=$1',[adoptedLegacy.id]),0,'Legacy adoption fabricates no financier application or prior submission evidence');
- const adoptionAudit=await row("select actor,note,evidence from public.finance_events where case_id=$1 and event='legacy_case_adopted'",[adoptedLegacy.id]);check(adoptionAudit.actor,admin,'Legacy adoption audit identifies actual coordinator');check(adoptionAudit.evidence.previous_source_status,legacyBeforeAdoption.status,'Legacy adoption audit preserves previous progress status');check(adoptionAudit.evidence.source_revision,legacyBeforeAdoption.revision,'Legacy adoption audit records reviewed source version');check(adoptionAudit.evidence.office_admin,office,'Legacy adoption audit records prior assigned Admin');check(adoptionAudit.evidence.fresh_sales_review_required,true,'Legacy adoption audit explicitly requires fresh Salesman review');
- await rejected(()=>adopt('intake',legacyGuest,legacyBeforeAdoption.revision),'Repeated explicit adoption clearly rejects an already-tracked source',/already tracked/);check((await open('intake',legacyGuest)).id,adoptedLegacy.id,'Normal workspace open finds the explicitly adopted legacy case');check(await scalar('select count(*)::int from public.finance_cases where intake_id=$1',[legacyGuest]),1,'Repeated adoption cannot duplicate the source bridge');check(await scalar("select count(*)::int from public.finance_events where case_id=$1 and event='legacy_case_adopted'",[adoptedLegacy.id]),1,'Repeated adoption cannot duplicate legacy adoption history');
- await as(office);check(await scalar('select count(*)::int from public.finance_cases where id=$1',[adoptedLegacy.id]),1,'Prior assigned Admin retains case access immediately after explicit adoption');check(await scalar('select count(*)::int from public.intake_submissions where id=$1',[legacyGuest]),1,'Prior assigned Admin retains legacy source access after adoption');await rejected(()=>appSave(adoptedLegacy,null,{...payload,attachment_ids:[legacyReadyFiles[0]]},null),'Adopted legacy case cannot prepare a new application before fresh Salesman review',/Current Salesman review/);await fail("select public.e2_intake_progress($1,'Outcome recorded','Synthetic attempt to bypass adopted checks',$2)",[legacyGuest,legacyBeforeAdoption.revision],'Adopted legacy case cannot bypass checks via old progress RPC');
- await as(admin);adoptedLegacy=await row('select * from public.e2_assign_finance_admin($1,$2,$3,$4)',[adoptedLegacy.id,office2,'Synthetic explicitly reassigns the adopted legacy handover',adoptedLegacy.revision]);check(adoptedLegacy.office_admin,office2,'Coordinator can explicitly reassign an adopted legacy case');check(adoptedLegacy.review_state,'pending','Legacy Admin reassignment cannot certify Salesman completeness');check(await scalar('select office_admin from public.intake_submissions where id=$1',[legacyGuest]),office2,'Only explicit post-adoption reassignment updates the legacy source Admin');
- await as(office);check(await scalar('select count(*)::int from public.intake_submissions where id=$1',[legacyGuest]),0,'Explicit legacy reassignment revokes previous Admin source access');check(await scalar("select count(*)::int from storage.objects where name=$1",[legacyGuest+'/'+legacyReadyFiles[0]]),0,'Explicit legacy reassignment revokes previous Admin private download');await as(office2);await rejected(()=>appSave(adoptedLegacy,null,{...payload,assignee:office2,attachment_ids:[legacyReadyFiles[0]]},null),'New legacy Admin also cannot bypass fresh Salesman review',/Current Salesman review/);
- await as(sales);adoptedLegacy=await review(adoptedLegacy);check(adoptedLegacy.review_state,'complete','Original Salesman can explicitly complete a fresh adopted legacy review');check(adoptedLegacy.office_admin,office2,'Fresh legacy review preserves explicit coordinator routing');await as(office2);const legacyDraft=await appSave(adoptedLegacy,null,{...payload,assignee:office2,attachment_ids:[legacyReadyFiles[0]]},null);check(legacyDraft.status,'draft','Fresh legacy review only enables draft preparation, not inferred actual submission');
- const ownerLegacy=await mkIntake();await as(sales);await db.query('select public.e2_intake_handoff($1,$2,$3,1)',[ownerLegacy,office,'Synthetic separate Super Admin adoption fixture']);await as(owner);check((await adopt('intake',ownerLegacy,2)).coordinator,owner,'Super Admin can explicitly adopt one legacy handover without a seeded coordinator grant');
- // A former Salesman who becomes a global coordinator keeps reads, not stale Salesman mutation powers.
- const demotedUnhandedGuest=await mkIntake({staff:sales2}),demotedHandedGuest=await mkIntake({staff:sales2});await as(sales2);await db.query('select public.e2_intake_handoff($1,$2,$3,1)',[demotedHandedGuest,office,'Synthetic handover before staff role change']);
- await as(owner);await db.query("select public.e2_update_staff($1,'office_admin',true,3)",[sales2]);await row('select * from public.e2_configure_finance_dispatcher($1,true,null)',[sales2]);
- await as(sales2);check(await scalar('select public.e2_finance_is_dispatcher()'),true,'Demoted former Salesman may separately receive global coordinator capability');check(await scalar('select count(*)::int from public.intake_submissions where id in ($1,$2)',[demotedUnhandedGuest,demotedHandedGuest]),2,'Demoted coordinator may read both submitted legacy sources');
- await fail("select public.e2_intake_progress($1,'Needs information','Unauthorized mutation via stale Salesman UUID',1)",[demotedUnhandedGuest],'Global coordinator cannot use a stale Salesman assignment to mutate unhanded legacy guest',/Assigned Salesman or Submission Admin/);await fail("select public.e2_intake_progress($1,'Needs information','Unauthorized mutation via stale Salesman UUID',2)",[demotedHandedGuest],'Global coordinator cannot use a stale Salesman assignment to mutate handed legacy guest',/Assigned Salesman or Submission Admin/);check(await scalar('select status from public.intake_submissions where id=$1',[demotedUnhandedGuest]),'Received by Salesman','Blocked former Salesman mutation preserves unhanded source status');check(await scalar('select status from public.intake_submissions where id=$1',[demotedHandedGuest]),'Sent to Office','Blocked former Salesman mutation preserves handed source status');
- await as(owner);await db.query("select public.e2_update_staff($1,'sales',true,4)",[sales2]);await as(sales2);await db.query("select public.e2_intake_progress($1,'Needs information','Synthetic eligible Salesman requests correction',1)",[demotedUnhandedGuest]);check(await scalar('select status from public.intake_submissions where id=$1',[demotedUnhandedGuest]),'Needs information','Current eligible assigned Salesman retains untracked legacy progress');await as(office);await db.query("select public.e2_intake_progress($1,'Submitted to financier','Synthetic eligible Admin records legacy evidence',2)",[demotedHandedGuest]);check(await scalar('select status from public.intake_submissions where id=$1',[demotedHandedGuest]),'Submitted to financier','Current eligible assigned Admin retains handed-over legacy progress');
- // Historical dual assignment does not preserve the mutation powers of a former role.
- const dualGuest=await mkIntake({staff:sales2}),dualOutcomeGuest=await mkIntake({staff:sales2}),dualResumeGuest=await mkIntake({staff:sales2});
- await as(owner);await db.query("select public.e2_update_staff($1,'admin',true,5)",[sales2]);await as(sales2);await db.query('select public.e2_intake_handoff($1,$2,$3,1)',[dualGuest,sales2,'Synthetic Admin previously held both legacy assignments']);
- await root();await db.query("update public.intake_submissions set office_admin=$2,handed_at=now(),status='Submitted to financier' where id=$1",[dualOutcomeGuest,sales2]);await db.query("update public.intake_submissions set office_admin=$2,handed_at=now(),status='Needs information' where id=$1",[dualResumeGuest,sales2]);
- await as(owner);await db.query("select public.e2_update_staff($1,'sales',true,6)",[sales2]);await as(sales2);
- await fail("select public.e2_intake_progress($1,'Submitted to financier','Attempt to reuse former Office role through dual assignment',2)",[dualGuest],'Dual-assigned staff demoted to Sales cannot record legacy submission',/Assigned Salesman or Submission Admin/);await fail("select public.e2_intake_progress($1,'Outcome recorded','Attempt to reuse former Office role through dual assignment',1)",[dualOutcomeGuest],'Dual-assigned staff demoted to Sales cannot record legacy outcome',/Assigned Salesman or Submission Admin/);
- await db.query("select public.e2_intake_progress($1,'Needs information','Synthetic valid Salesman correction request',2)",[dualGuest]);await db.query("select public.e2_intake_progress($1,'Received by Salesman','Synthetic valid Salesman resumes receipt',3)",[dualGuest]);check(await scalar('select status from public.intake_submissions where id=$1',[dualGuest]),'Received by Salesman','Dual-assigned staff demoted to Sales retains valid Sales correction and resume transitions');
- await as(owner);await db.query("select public.e2_update_staff($1,'office_admin',true,7)",[sales2]);await as(sales2);check(await scalar('select public.e2_finance_is_dispatcher()'),true,'Office-only dual-assigned staff retains separately configured global reads');await fail("select public.e2_intake_progress($1,'Received by Salesman','Attempt to reuse former Sales role through dual assignment',1)",[dualResumeGuest],'Dual-assigned Office coordinator cannot perform Sales-only resume transition',/Assigned Salesman or Submission Admin/);await db.query("select public.e2_intake_progress($1,'Outcome recorded','Synthetic valid assigned Office records actual outcome',1)",[dualOutcomeGuest]);check(await scalar('select status from public.intake_submissions where id=$1',[dualOutcomeGuest]),'Outcome recorded','Dual-assigned Office coordinator retains actual assigned Office progress permission');
- await as(owner);await db.query("select public.e2_intake_progress($1,'Received by Salesman','Synthetic explicit Super Admin correction handling',1)",[dualResumeGuest]);check(await scalar('select status from public.intake_submissions where id=$1',[dualResumeGuest]),'Received by Salesman','Super Admin retains explicit legacy progress override');
- await as(customer);check(await scalar('select count(*)::int from public.finance_cases'),0,'Customer cannot read internal final case record');check(await scalar('select count(*)::int from public.finance_applications'),0,'Customer cannot read financier drafts or internal offers');check(await scalar('select count(*)::int from public.finance_events'),0,'Customer cannot read internal evidence audit');
- await db.close();console.log(passed+' synthetic financing workflow/security checks passed. No production calls or data.');
-})().catch(e=>{console.error(e);process.exit(1)});
+ await install(page,{role:'super_admin',applications:[application('portal','needs_information')]});await expect(form(page,'followup')).toHaveCount(1);
+});

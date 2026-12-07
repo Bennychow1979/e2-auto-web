@@ -32,6 +32,7 @@ export const saveApplication = (a, application, payload) => rpc('e2_save_finance
 export const reviewApplication = (a, review_note) => rpc('e2_review_finance_application', {target:a.id,expected_revision:a.revision,review_note});
 export const recordSubmission = (a, params) => rpc('e2_record_finance_submission', {target:a.id,expected_revision:a.revision,...params});
 export const outcome = (a, params) => rpc('e2_record_finance_outcome', {target:a.id,expected_revision:a.revision,...params});
+export const saveFollowup = (a, params) => rpc('e2_save_finance_followup', {target:a.id,expected_revision:a.revision,...params});
 export const selectOffer = (a, application, customer_instruction) => rpc('e2_select_finance_offer', {target:a.id,application_id:application.id,expected_application_revision:application.revision,expected_revision:a.revision,customer_instruction});
 export const saveInstitution = (institution, payload) => rpc('e2_save_finance_institution', {target:institution?.id || null,payload,expected_revision:institution?.revision || null});
 export const download = (source, path) => downloadDocument(db,source,path);

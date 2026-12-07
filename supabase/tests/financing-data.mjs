@@ -35,5 +35,6 @@ await checked('e2_handoff_finance_case',()=>api.handoff(caseRow,'coordinator','C
 await checked('e2_assign_finance_admin',()=>api.assignAdmin(caseRow,'admin','Assigned'),{target:'case',office:'admin',message:'Assigned',expected_revision:4});
 await checked('e2_select_finance_offer',()=>api.selectOffer(caseRow,application,'Explicit customer instruction'),{target:'case',application_id:'application',expected_application_revision:8,expected_revision:4,customer_instruction:'Explicit customer instruction'});
 await checked('e2_record_finance_submission',()=>api.recordSubmission(application,{submitted_at:'time',external_reference:'reference',evidence:'Human confirmation'}),{target:'application',expected_revision:8,submitted_at:'time',external_reference:'reference',evidence:'Human confirmation'});
+await checked('e2_save_finance_followup',()=>api.saveFollowup(application,{action:'complete',next_date:null,note:'Actual follow-up recorded'}),{target:'application',expected_revision:8,action:'complete',next_date:null,note:'Actual follow-up recorded'});
 delete globalThis.__financingAdapterTest;
 console.log('PASS financing adapter snapshot isolation and revision-bound RPC signatures');
