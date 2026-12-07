@@ -83,13 +83,14 @@ function render(message = '') {
   const {source, files, workspace:w} = snapshot, c = w?.case;
   const staff = (w?.staff || []).map(p=>({...p,identity_name:`${p.display_name?.trim() || 'Staff account'} · ${p.user_id}`})), applications = w?.applications || [], institutions = w?.institutions || [];
   const person = id => staff.find(p => p.user_id === id)?.display_name || (id ? id : 'Not assigned');
-  const sales = c && (user.role === 'super_admin' || c.salesperson === user.id && ['sales','admin'].includes(user.role));
+  const assisted = sourceKind === 'intake' && source.source === 'sales_assisted';
+  const sales = c && (user.role === 'super_admin' || c.salesperson === user.id &&
+    (['sales','admin'].includes(user.role) || assisted && user.role === 'office_admin'));
   const office = c && (user.role === 'super_admin' || c.handed_at && c.office_admin === user.id && ['office_admin','admin'].includes(user.role));
   const officeChoices = staff.filter(p => p.active !== false && ['super_admin','office_admin','admin'].includes(p.role)).map(p=>({...p,choice_name:p.identity_name+' · '+(p.role==='office_admin'?'Submission Admin':p.role==='super_admin'?'Super Admin':'Inventory Admin')}));
   const coordinators = officeChoices.filter(p=>p.is_dispatcher);
   const globalCoordinator = staff.some(p=>p.user_id===user.id && p.is_dispatcher && p.active!==false);
   const canAssign = c && c.handed_at && (user.role === 'super_admin' || globalCoordinator);
-  const assisted = sourceKind === 'intake' && source.source === 'sales_assisted';
   const canSupplement = assisted && c?.salesperson === user.id && !c?.selected_application_id &&
     ((source.status==='Needs information' && c?.review_state!=='complete') || applications.some(a=>a.submitted_at && a.status==='needs_information'));
   const ready = c?.review_state === 'complete' && c.reviewed_content_revision === c.content_revision;

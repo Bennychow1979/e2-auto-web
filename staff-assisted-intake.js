@@ -7,7 +7,7 @@ import {applicantTypes, checklist, fileType, MAX_BYTES, recentMonths} from './do
 import {createDocumentPreview} from './document-preview.js';
 
 const main=document.querySelector('#assistedIntake'), get=id=>document.getElementById(id);
-const allowed=['sales','admin','super_admin'];
+const allowed=['sales','admin','super_admin','office_admin'];
 const rpc=(name,args={})=>db.rpc(name,args).then(check);
 const action=(id,operation,payload={})=>rpc('e2_staff_intake_action',{target:id,operation,payload});
 const label=c=>[c.plate,c.year,c.name??[c.brand,c.model].join(' '),c.variant].filter(Boolean).join(' · ');
@@ -154,7 +154,7 @@ async function open(id){
 }
 window.addEventListener('beforeunload',e=>{if(dirty||busy){e.preventDefault();e.returnValue=''}});
 if(globalThis.E2_CONFIG?.salesAssistedIntake!==true)renderGate('Staff-assisted intake is not enabled.');
-else try{staff=await who();if(!allowed.includes(staff.role))throw Error('Active sales staff access required.');const id=new URLSearchParams(location.search).get('add');
+else try{staff=await who();if(!allowed.includes(staff.role))throw Error('Active application staff access required.');const id=new URLSearchParams(location.search).get('add');
  if(id&&/^[0-9a-f-]{36}$/i.test(id))await open(id);else await home()}catch(e){renderGate(e.message)}
 
 if(globalThis.E2_CONFIG?.salesAssistedIntake===true)db?.auth.onAuthStateChange((event,s)=>{

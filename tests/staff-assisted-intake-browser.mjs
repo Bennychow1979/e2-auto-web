@@ -29,7 +29,7 @@ const server=createServer(async(req,res)=>{
  if(path==='/financing-data.js'){
   res.setHeader('Content-Type','text/javascript');res.end(`
   export const db={auth:{onAuthStateChange(){}}};
-  export const who=async()=>({id:'fictional-staff',role:'sales'});
+  export const who=async()=>({id:'fictional-staff',role:${JSON.stringify(role)}});
   export const load=async(_,id)=>{
    const app=(n,status,missing)=>({id:'bank-'+n,institution_id:'bank-'+n,institution_name:'Synthetic Bank '+n,status,missing_documents:missing,assignee:'fictional-admin',channel:'portal',submitted_at:'2026-12-04T12:00:00Z',external_reference:'DEMO-'+n});
    return {source:{id,source:'sales_assisted',details:{name:'Fictional customer'},vehicle_summary:{name:'Synthetic Hatch',plate:'TEST001'},applicant_type:'worker',status:'Sent to Office'},files:[],workspace:{
@@ -71,8 +71,8 @@ const origin='http://127.0.0.1:'+server.address().port;
 let browser;
 try{
  browser=await chromium.launch(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{});
- for(const width of [390,1280]){
-  cases={};events=[];role='sales';enabled=true;supplement=false;
+ for(const width of [390,1280])for(const startRole of ['sales','office_admin']){
+  cases={};events=[];role=startRole;enabled=true;supplement=false;
   const context=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'}),page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
@@ -113,11 +113,11 @@ try{
   await page.getByRole('button',{name:'Upload to this draft'}).click();
   await expect(page.locator('#assistedFiles')).toContainText('Synthetic-Supplement.pdf');
   assert.equal(events.filter(e=>e.method==='e2_staff_intake_begin').length,1);assert.deepEqual(errors,[]);
-  role='office_admin';await page.goto(url);
-  await expect(page.getByText('Active sales staff access required.')).toBeVisible();
+  role='account';await page.goto(url);
+  await expect(page.getByText('Active application staff access required.')).toBeVisible();
   enabled=false;await page.goto(url);
   await expect(page.getByText('Staff-assisted intake is not enabled.')).toBeVisible();
   await context.close();
  }
- console.log('PASS 390px mobile and desktop: consent, save/resume, private upload, one receipt, dual-lender overview, same-case supplement, role and rollout gates');
+ console.log('PASS 390px mobile and desktop for Sales and Office Admin: consent, save/resume, private upload, one receipt, dual-lender overview, same-case supplement, role and rollout gates');
 }finally{await browser?.close();await new Promise(r=>server.close(r))}
