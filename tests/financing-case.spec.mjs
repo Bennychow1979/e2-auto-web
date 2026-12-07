@@ -1204,3 +1204,33 @@ test('assigned legacy registered-loan Admin keeps their own permitted follow-up 
   await expect(page.locator('#statusLoan')).toBeVisible();
   await expect(page.locator('#assignLoan')).toHaveCount(0);
 });
+
+
+test('follow-up schedule, completion, cancellation and history retain dates and revisions',async({page},info)=>{
+ await install(page,{applications:[application('portal','under_review')]});
+ const open=()=>page.getByText('Follow-up date / 跟进安排',{exact:true}).click();
+ await open();let f=form(page,'followup');
+ await f.locator('[name="next_date"]').fill('2026-12-08');await f.locator('[name="note"]').fill('Synthetic call bank tomorrow for an update.');await f.getByRole('button').click();
+ await expect(page.locator('#financeUnsaved')).toBeHidden();expect((await calls(page,'saveFollowup'))[0].args[1]).toEqual({action:'schedule',next_date:'2026-12-08',note:'Synthetic call bank tomorrow for an update.'});
+ await open();f=form(page,'followup');await f.locator('[name="action"]').selectOption('complete');await expect(f.locator('[name="next_date"]')).toHaveValue('');
+ await f.locator('[name="next_date"]').fill('2026-12-09');await f.locator('[name="note"]').fill('Synthetic bank contacted; awaiting reply tomorrow.');await f.getByRole('button').click();
+ expect((await calls(page,'saveFollowup'))[1].args[0].revision).toBe(2);
+ await page.locator('[data-application-history] summary').click();await expect(page.locator('[data-application-history]')).toContainText('2026-12-08');await expect(page.locator('[data-application-history]')).toContainText('2026-12-09');
+ await page.screenshot({path:info.outputPath('followup-date-history.png'),fullPage:true});
+ await open();f=form(page,'followup');await f.locator('[name="action"]').selectOption('cancel');await expect(f.locator('[name="next_date"]')).toBeDisabled();await f.locator('[name="note"]').fill('Synthetic reminder cancelled for documented reason.');await f.getByRole('button').click();
+ expect((await calls(page,'saveFollowup'))[2].args[1].next_date).toBeNull();await expect(page.locator('.financeApplication')).toContainText('Not scheduled /');
+});
+
+test('failed follow-up save retains date and note with unsaved protection',async({page})=>{
+ await install(page,{applications:[application('portal','submitted')]});await page.getByText('Follow-up date / 跟进安排',{exact:true}).click();const f=form(page,'followup');
+ await f.locator('[name="next_date"]').fill('2026-12-08');await f.locator('[name="note"]').fill('Synthetic pending work must be retained.');await page.evaluate(()=>window.__financeFixture.failures.saveFollowup='Application changed. Reload before saving.');
+ await f.getByRole('button').click();await expect(page.locator('#financeError')).toContainText('Application changed');await expect(f.locator('[name="next_date"]')).toHaveValue('2026-12-08');
+ await answerDiscard(page,()=>page.getByRole('button',{name:'Refresh case',exact:true}).click(),false);await expect(f.locator('[name="note"]')).toHaveValue('Synthetic pending work must be retained.');
+});
+
+test('follow-up writes hidden from Salesman, coordinator and terminal bank states',async({page})=>{
+ for(const data of [{role:'sales'},{role:'office_admin',userId:ids.coordinator},{role:'admin'},...['draft','ready','approved','rejected','withdrawn'].map(status=>({applications:[application('portal',status)]}))]){
+  await install(page,{applications:[application('portal','submitted')],...data});await expect(form(page,'followup')).toHaveCount(0);
+ }
+ await install(page,{role:'super_admin',applications:[application('portal','needs_information')]});await expect(form(page,'followup')).toHaveCount(1);
+});

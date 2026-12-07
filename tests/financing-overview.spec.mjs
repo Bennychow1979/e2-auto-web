@@ -163,11 +163,11 @@ async function install(page,context,options={}){
  export const PAGE_SIZE=20;
  export function createOverviewApi(){
   const s=window.__overview;
-  const match=(c,task)=>task==='all'||task==='unassigned'&&!c.office_admin||task==='needs_information'&&(c.review_state==='needs_information'||s.snapshot.applications.some(a=>a.case_id===c.id&&a.status==='needs_information'))||task==='awaiting_lender'&&s.snapshot.applications.some(a=>a.case_id===c.id&&['submitted','under_review'].includes(a.status));
+  const match=(c,task)=>['today','overdue'].includes(task)&&s.snapshot.applications.some(a=>a.case_id===c.id&&a.followup_state===task)||task==='all'||task==='unassigned'&&!c.office_admin||task==='needs_information'&&(c.review_state==='needs_information'||s.snapshot.applications.some(a=>a.case_id===c.id&&a.status==='needs_information'))||task==='awaiting_lender'&&s.snapshot.applications.some(a=>a.case_id===c.id&&['submitted','under_review'].includes(a.status));
   return {
    auth:{onAuthStateChange(cb){s.auth=cb}},
    async who(){if(!s.active)throw Error('Active staff access required.');return {id:s.userId||'staff-a',role:s.role,is_dispatcher:s.role==='super_admin'||!!s.dispatcher}},
-   async totals(){s.totalCalls=(s.totalCalls||0)+1;if(s.totalDelay)await new Promise(r=>s.releaseTotals=r);if(s.totalError)throw Error(s.totalError);return Object.fromEntries(['all','unassigned','needs_information','awaiting_lender'].map(task=>[task,s.snapshot.cases.filter(c=>c.handed_at&&match(c,task)).length]));},
+   async totals(){s.totalCalls=(s.totalCalls||0)+1;if(s.totalDelay)await new Promise(r=>s.releaseTotals=r);if(s.totalError)throw Error(s.totalError);return Object.fromEntries(['all','unassigned','needs_information','awaiting_lender','today','overdue'].map(task=>[task,s.snapshot.cases.filter(c=>c.handed_at&&match(c,task)).length]));},
    async list(q){s.calls.push(q);if(s.delay)await new Promise(r=>s.release=r);if(s.error)throw Error(s.error);const data=structuredClone(s.snapshot);
     if(s.paginate){let rows=data.cases.filter(c=>c.handed_at&&match(c,q.task)&&(q.filter==='all'||(q.filter==='assigned'?!!c.office_admin:!c.office_admin))&&(!q.search||c.case_name.includes(q.search))&&(q.progress==='all'||data.applications.some(a=>a.case_id===c.id&&a.status===q.progress)));data.count=rows.length;data.cases=rows.slice(q.page*20,(q.page+1)*20);data.applications=data.applications.filter(a=>data.cases.some(c=>c.id===a.case_id));}return data;},
    async signOut(){s.auth('SIGNED_OUT',null)}
@@ -204,4 +204,16 @@ test('revocation clears previously visible cases on refresh',async({page,context
 });
 test('truncated lender results are never presented as a complete empty lender list',async({page,context})=>{
  await install(page,context);await page.evaluate(()=>{window.__overview.snapshot.partial=true;window.__overview.snapshot.applications=[]});await page.getByRole('button',{name:'Refresh /'}).click();await expect(page.getByRole('status')).toContainText('Lender summary is incomplete');await expect(page.locator('.overviewCard')).toContainText('Open case for lender records.');
+});
+
+
+test('dated queues count cases once and escape notes while keeping all bank records',async({page,context},info)=>{
+ const data=taskSnapshot();data.applications=data.applications.map(a=>({...a,next_followup_on:null,followup_state:null}));
+ Object.assign(data.applications[0],{next_followup_on:'2026-12-05',followup_state:'overdue',followup_note:'<img src=x onerror=alert(1)> synthetic'});
+ Object.assign(data.applications[1],{next_followup_on:'2026-12-07',followup_state:'today'});Object.assign(data.applications[2],{next_followup_on:'2026-12-06',followup_state:'overdue'});
+ await install(page,context,{snapshot:data,paginate:true});for(const key of ['today','overdue']){
+  await expect(page.locator(`[data-task-count="${key}"]`)).toHaveText('1');await page.locator(`[data-task="${key}"]`).click();await expect(page.locator('.overviewCard')).toHaveCount(1);await expect(page.locator('.taskMatch')).toHaveCount(key==='today'?1:2);
+ }
+ await expect(page.locator('.overviewFollowup')).toHaveCount(3);await expect(page.locator('.overviewBanks')).toContainText('<img src=x onerror=alert(1)>');await expect(page.locator('.overviewBanks img')).toHaveCount(0);await expect(page.locator('.overviewPeople')).toContainText('office-a');
+ await page.screenshot({path:info.outputPath('followup-overdue-overview.png'),fullPage:true});
 });

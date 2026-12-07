@@ -1,7 +1,7 @@
 import {financingEnabled} from './financing-feature.mjs';
 // Do not initialize staff Auth or query new schema before rollout activation.
 const enabled=financingEnabled();
-const api=enabled?await import('./financing-data.js?v=assisted-20261206-1'):null;
+const api=enabled?await import('./financing-data.js?v=followup-1'):null;
 import {esc, rm} from './loan-ui.js';
 import {checklist, categoryProgress} from './document-fields.js';
 import {createDocumentPreview} from './document-preview.js?v=pdf-preview-1';
@@ -159,6 +159,8 @@ function applicationHTML(a, {c, files, institutions, staff, person, canProcess, 
     ${a.channel==='portal' ? `<p>${portal && canUsePrepared ? `<button class="secondary" data-portal="${esc(a.id)}">Open configured lender portal ↗</button>` : portal ? 'Recorded portal: '+esc(portal) : 'No verified HTTPS portal configured.'}</p><p class="financeHint">${submitted ? 'Historical destination. Submission was recorded by staff.' : canUsePrepared ? 'Download the needed files below, sign in to the lender portal yourself, and submit there. Return with the actual reference and submission time.' : 'Review the prepared application before using this portal for submission.'}</p>` : submitted || destinationCurrent ? `<details ${submitted ? '' : `data-email="${esc(a.id)}"`}><summary>${submitted ? 'Recorded email & attachment checklist' : 'Review prepared email & attachment checklist'}</summary><div ${submitted ? '' : 'data-email-body hidden'}><p>Recipient snapshot: ${esc(a.email_to || 'Not configured')}</p><textarea class="financeEmailReview" aria-label="Prepared email review" readonly>${esc(emailReviewText(a,i,a.attachment_manifest || files))}</textarea><p class="financeHint">${submitted ? 'Historical preparation snapshot. The successful send was explicitly confirmed by staff; E2 did not send it.' : canUsePrepared ? 'Copy the reviewed text into your approved email tool and attach each listed file manually. Confirm the destination and authority to share the documents before sending. A prepared email is not a submitted application.' : 'Internal preparation only. Save and review the application before using it for a real email. No email has been sent.'}</p></div></details>` : ''}
     ${a.submission_evidence ? `<p class="financeHint">Recorded submission evidence: ${esc(a.submission_evidence)}</p>` : ''}
     ${a.note ? `<p class="financeHistoryNote">Latest note / rate basis: ${esc(a.note)}</p>` : ''}<p class="financeHint">Last updated: ${esc(date(a.updated_at || a.created_at))}</p>
+    <p class="financeHint">Next follow-up / 下次跟进（MYT）：${esc(a.next_followup_on || 'Not scheduled / 未安排')}${a.followup_note ? '<br>'+esc(a.followup_note) : ''}</p>
+    ${office && submitted && ['submitted','under_review','needs_information'].includes(a.status) ? `<details><summary>Follow-up date / 跟进安排</summary><form data-action="followup" data-id="${esc(a.id)}"><label class="field"><span>Follow-up action / 跟进操作</span><select name="action"><option value="schedule">Schedule or reschedule / 安排或更改日期</option>${a.next_followup_on ? '<option value="complete">Record completed follow-up / 记录已跟进</option><option value="cancel">Cancel reminder / 取消提醒</option>' : ''}</select></label>${field('next_date','Next follow-up date / 下次跟进日期（MYT）','date',a.next_followup_on || '','required')}${textArea('note','Follow-up note or reason / 跟进记录或原因','','required minlength="10" maxlength="2000"')}<p class="financeHint">Use today or the next 366 days, Malaysia time. On completion, leave the date blank to finish this reminder, or choose the next date. This records internal follow-up only; lender status is unchanged.<br>可选今天或未来 366 天。记录已跟进时，日期留空即结束本次提醒，也可安排下一次。银行进度请另行更新。</p><button class="secondary">Save follow-up / 保存跟进</button></form></details>` : ''}
     ${canEdit ? `<details><summary>Edit prepared application</summary>${applicationForm(a,{c,files,institutions,staff})}</details>` : ''}
     ${canProcess && destinationCurrent && a.status==='draft' ? `<details><summary>Review before submission</summary><form data-action="review-application" data-id="${esc(a.id)}">${textArea('note','Document and destination review note','','required')}${check('review','I have checked this institution, submission channel, destination and selected attachments.')}<button class="secondary">Mark reviewed, not submitted</button></form></details>` : ''}
     ${canUsePrepared ? `<details><summary>Record an actual ${a.channel==='email'?'email sent':'portal submission'}</summary><form data-action="submission" data-id="${esc(a.id)}"><p class="financeNotice">Only record a completed action. This form does not send email or submit to a lender. For email, check the sent message and attachment list in your email tool first.</p><div class="financeGrid">${field('time','Actual submission time (your local time)','datetime-local',localDateTime(new Date()),'required step="1"')}${field('reference','Lender reference / sent-message reference','text','','required maxlength="200"')}</div>${textArea('evidence',a.channel==='email'?'Human confirmation: sent-message reference, recipient and evidence of successful sending':'Human confirmation: portal result and reference evidence','','required')}${check('confirmed',a.channel==='email'?'I personally verified this email was sent successfully with the reviewed attachments.':'I personally confirmed successful submission on the lender portal.')}<button class="primary">Record completed submission</button></form></details>` : ''}
@@ -169,6 +171,7 @@ function applicationHTML(a, {c, files, institutions, staff, person, canProcess, 
 }
 function historyHTML(events, person, applications) {
   const titles = {
+    followup_schedule:'Follow-up scheduled / 已安排跟进', followup_complete:'Follow-up completed / 已记录跟进', followup_cancel:'Follow-up cancelled / 已取消提醒', followup_closed:'Follow-up ended / 跟进提醒已结束',
     case_opened:'Case tracking started', legacy_case_adopted:'Legacy handover adopted', case_renamed:'Case renamed',
     sales_review_complete:'Salesman review completed', missing_information:'Missing information recorded',
     coordinator_handoff:'Handed over to coordinator', submission_admin_assigned:'Submission Admin assigned',
@@ -190,6 +193,7 @@ function historyHTML(events, person, applications) {
       ${Array.isArray(missing) ? missing.length ? `<p>Missing items at this update:</p><ul>${missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>` : '<p>No missing items recorded at this update.</p>' : ''}
       ${e.event==='customer_offer_selected' && evidence.institution_name ? `<p>Recorded institution: ${esc(evidence.institution_name)}</p>` : ''}
       ${terms ? `<p>Recorded offer: ${rm(evidence.offer_amount)} / ${esc(evidence.offer_rate)}% / ${esc(evidence.offer_tenure_months)} months</p>` : ''}
+      ${e.event.startsWith('followup_') ? `<p>Previous date / 原日期：${esc(evidence.previous_date || '—')} · Next date / 下次日期：${esc(evidence.next_date || '—')} (MYT)${evidence.status ? ' · '+esc(label(evidence.status)) : ''}</p>` : ''}
       ${e.note ? `<p class="financeHistoryNote">${esc(e.note)}</p>` : ''}</li>`;
   }).join('') || `<li>${applications ? 'No events yet.' : 'No application events recorded yet.'}</li>`}</ol>`;
 }
@@ -263,6 +267,7 @@ main.addEventListener('input',updateUnsaved);
 main.addEventListener('change',updateUnsaved);
 main.addEventListener('change', event => {
   const form=event.target.closest('form[data-action]');
+  if(form?.dataset.action==='followup' && event.target.name==='action' && !busy){const input=form.elements.namedItem('next_date');input.value='';input.disabled=event.target.value==='cancel';input.required=event.target.value==='schedule';updateUnsaved();return;}
   if(!form || busy || !['office','assignee'].includes(event.target.name)) return;
   updateStaffIdentity(form);
   if(form.dataset.action==='assign-admin') updateAssignmentChoice(form);
@@ -289,6 +294,7 @@ main.addEventListener('submit', event => {
         const payload={submitted_at:isoDateTime(get('time')),external_reference:get('reference'),evidence:get('evidence')};
         return void save(()=>api.recordSubmission(app,payload),'Your confirmed submission has been recorded.');
       }
+      case 'followup': return void save(()=>api.saveFollowup(app,{action:get('action'),next_date:get('next_date')||null,note:get('note')}),'Follow-up saved / 跟进已保存。');
       case 'outcome': {
         const payload={next_status:get('status'),missing_documents:items(get('missing')),offer_amount:offerNumber(get('amount'),'amount',1e8),offer_rate:offerNumber(get('rate'),'rate',100),offer_tenure_months:offerNumber(get('tenure'),'tenure',120),note:get('note')};
         return void save(()=>api.outcome(app,payload));

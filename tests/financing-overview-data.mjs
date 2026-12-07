@@ -54,8 +54,8 @@ test('awaiting reply uses only submitted or under-review banks and combines safe
 
 test('queue totals use exact parent counts, not visible-page length or bank-row totals',async()=>{
  const {api,calls}=fixture({finance_cases:ops=>({data:null,count:ops.some(x=>x[0]==='or')?8:ops.some(x=>x[0]==='in')?31:ops.some(x=>x[0]==='is')?26:65})});
- assert.deepEqual(await api.totals(),{all:65,unassigned:26,needs_information:8,awaiting_lender:31});
- assert.equal(calls.length,4);
+ assert.deepEqual(await api.totals(),{all:65,unassigned:26,needs_information:8,awaiting_lender:31,today:65,overdue:65});
+ assert.equal(calls.length,6);
  for(const [table,ops] of calls){
   assert.equal(table,'finance_cases');assert.deepEqual(ops[0][2],{head:true,count:'exact'});
   assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','handed_at','is',null])));
@@ -93,4 +93,12 @@ test('matching bank IDs are not used to hide other banks or inflate parent count
  const out=await api.list({progress:'approved'});
  assert.equal(out.count,1);assert.deepEqual(out.cases,[{id:'case1'}]);assert.equal(out.applications.length,3);
  const ops=calls.find(c=>c[0]==='finance_applications')[1];assert(!ops.some(x=>x[0]==='eq'));assert.deepEqual(ops.find(x=>x[0]==='in'),['in','case_id',['case1']]);
+});
+
+
+test('dated tasks use server state and sort before pagination, independent of device clock',async()=>{
+ for(const task of ['today','overdue']){
+  const {api,calls}=fixture();await api.list({task,page:1,progress:'needs_information'});const ops=calls[0][1];assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['eq','task_applications.e2_finance_followup_state',task])));
+  assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','task_applications','is',null])));assert.deepEqual(ops.filter(x=>x[0]==='order')[0],['order','e2_finance_followup_next',{ascending:true,nullsFirst:false}]);assert.deepEqual(ops.at(-1),['range',20,39]);
+ }
 });

@@ -19,6 +19,7 @@ const fs=require('node:fs');const assert=require('node:assert/strict');const {ra
  grant select,insert,update,delete on storage.objects to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
  alter default privileges in schema public grant execute on functions to anon,authenticated;`);
  for(const name of ['202609120001_inventory.sql','202609130002_photo_order.sql','202609130003_photo_limit_30.sql','202609130004_super_admin.sql','202609130005_staff_profiles.sql','202609130006_customers.sql','202609140006_saved_vehicles.sql','202609140007_customer_workspace.sql','202609140008_loan_validation.sql','202609140009_loan_workflow.sql','202609140010_loan_documents.sql','202609140011_guest_intake.sql','202609140012_office_admin.sql','202609230001_optional_intake_vehicle.sql','202610080001_case_submissions.sql'])await db.exec(fs.readFileSync('supabase/migrations/'+name,'utf8'));
+ await db.exec(fs.readFileSync('supabase/migrations/20261207033438_finance_followup_dates.sql','utf8'));
  const ids=Array.from({length:10},()=>randomUUID());const [owner,sales,sales2,office,office2,admin,account,customer,other,inactive]=ids;
  for(const [i,id] of ids.entries())await db.query('insert into auth.users values($1,$2,now())',[id,'synthetic'+i+'@example.test']);
  for(const [id,role,active] of [[owner,'super_admin',true],[sales,'sales',true],[sales2,'sales',true],[office,'office_admin',true],[office2,'office_admin',true],[admin,'office_admin',true],[account,'account',true],[inactive,'office_admin',false]]){
@@ -286,5 +287,51 @@ const fs=require('node:fs');const assert=require('node:assert/strict');const {ra
  await as(owner);await db.query("select public.e2_update_staff($1,'office_admin',true,7)",[sales2]);await as(sales2);check(await scalar('select public.e2_finance_is_dispatcher()'),true,'Office-only dual-assigned staff retains separately configured global reads');await fail("select public.e2_intake_progress($1,'Received by Salesman','Attempt to reuse former Sales role through dual assignment',1)",[dualResumeGuest],'Dual-assigned Office coordinator cannot perform Sales-only resume transition',/Assigned Salesman or Submission Admin/);await db.query("select public.e2_intake_progress($1,'Outcome recorded','Synthetic valid assigned Office records actual outcome',1)",[dualOutcomeGuest]);check(await scalar('select status from public.intake_submissions where id=$1',[dualOutcomeGuest]),'Outcome recorded','Dual-assigned Office coordinator retains actual assigned Office progress permission');
  await as(owner);await db.query("select public.e2_intake_progress($1,'Received by Salesman','Synthetic explicit Super Admin correction handling',1)",[dualResumeGuest]);check(await scalar('select status from public.intake_submissions where id=$1',[dualResumeGuest]),'Received by Salesman','Super Admin retains explicit legacy progress override');
  await as(customer);check(await scalar('select count(*)::int from public.finance_cases'),0,'Customer cannot read internal final case record');check(await scalar('select count(*)::int from public.finance_applications'),0,'Customer cannot read financier drafts or internal offers');check(await scalar('select count(*)::int from public.finance_events'),0,'Customer cannot read internal evidence audit');
+
+ // Follow-up dates: real RPC, triggers, computed queries and RLS; fictional local data.
+ await root();await db.exec('begin');
+ await db.query("update public.staff_memberships set active=true,role='office_admin' where user_id=$1",[office]);
+ await db.query('update public.finance_cases set office_admin=$2,selected_application_id=null where id=$1',[c.id,office]);
+ await db.query("update public.finance_applications set status='under_review',offer_amount=null,offer_rate=null,offer_tenure_months=null,next_followup_on=null where id=$1",[a.id]);
+ const day=await scalar("select to_char((now() at time zone 'Asia/Kuala_Lumpur')::date,'YYYY-MM-DD')");
+ const tomorrow=await scalar("select to_char((now() at time zone 'Asia/Kuala_Lumpur')::date+1,'YYYY-MM-DD')");
+ const dateOf=x=>x==null?null:typeof x==='string'?x:x.toISOString().slice(0,10);
+ const follow=(app,action='schedule',next=day,note='Synthetic follow-up note with reviewed next action.')=>row('select * from public.e2_save_finance_followup($1,$2,$3,$4,$5)',[app.id,app.revision,action,next,note]);
+ const stateOf=id=>scalar('select public.e2_finance_followup_state(a) from public.finance_applications a where id=$1',[id]);
+ check(await scalar("select has_function_privilege('anon','public.e2_save_finance_followup(uuid,bigint,text,date,text)','execute')"),false,'Anonymous cannot schedule reminders');
+ // Expected failures inside transactions need savepoints.
+ const deny=async(fn,label,pattern)=>{await db.exec('savepoint denial');try{await rejected(fn,label,pattern)}finally{await db.exec('rollback to savepoint denial')}};
+ await as(office);let fa=await getApp(a.id);const initial=fa.revision;
+ fa=await follow(fa);check(dateOf(fa.next_followup_on),day,'Assigned Admin schedules by Malaysia calendar date');check(fa.revision,initial+1,'Follow-up advances application revision');
+ check(await stateOf(fa.id),'today','Server classifies today');
+ await db.exec("set local timezone='America/Los_Angeles'");check(await stateOf(fa.id),'today','Session timezone cannot change Malaysia due date');await db.exec("set local timezone='UTC'");
+ await deny(()=>follow({...fa,revision:initial}),'Stale replay rejected',/Application changed/);
+ await deny(()=>follow({...fa,revision:null}),'Missing revision rejected',/Application changed/);
+ for(const args of [['schedule',null],['other',day],['schedule','2000-01-01'],['schedule','9999-12-31'],['schedule','infinity'],['schedule','2026-02-30'],['cancel',day]])await deny(()=>follow(fa,...args),'Invalid action/date rejected');
+ for(const note of ['', 'short', 'x'.repeat(2001)])await deny(()=>follow(fa,'schedule',day,note),'Bounded meaningful note required');
+ for(const id of [sales,office2,admin,customer,inactive]){await as(id);await deny(()=>follow(fa),'Non-assigned caller cannot edit follow-up');}
+ await as(office);fa=await follow(fa,'complete',tomorrow,'Synthetic called bank; awaiting reply, follow up tomorrow.');check(dateOf(fa.next_followup_on),tomorrow,'Completion can arrange next follow-up atomically');check(await stateOf(fa.id),'scheduled','Future follow-up is not due');
+ const fe=await row("select actor,evidence from public.finance_events where application_id=$1 and event='followup_complete' order by id desc limit 1",[fa.id]);check(fe.actor,office,'History records actual actor');check(fe.evidence,{previous_date:day,next_date:tomorrow,timezone:'Asia/Kuala_Lumpur'},'History preserves both dates');
+ fa=await follow(fa,'cancel',null);check(fa.next_followup_on,null,'Cancellation removes due date');check(await stateOf(fa.id),null,'Unscheduled bank is not overdue');
+ await deny(()=>follow(fa,'complete',null),'Cannot complete absent reminder');
+ fa=await follow(fa);fa=await follow(fa,'complete',null);check(fa.next_followup_on,null,'Completed without next date leaves no reminder');
+ fa=await follow(fa);await root();await db.query("update public.finance_applications set next_followup_on=(now() at time zone 'Asia/Kuala_Lumpur')::date-3 where id=$1",[fa.id]);
+ await as(admin);check(await stateOf(fa.id),'overdue','Coordinator can read overdue computed status');
+ check(dateOf(await scalar('select public.e2_finance_followup_next(c) from public.finance_cases c where id=$1',[c.id])),await scalar("select to_char((now() at time zone 'Asia/Kuala_Lumpur')::date-3,'YYYY-MM-DD')"),'Case sort key uses earliest follow-up date');
+ await as(customer);check(await scalar('select count(*)::int from public.finance_cases c where public.e2_finance_followup_next(c) is not null'),0,'Customer cannot enumerate follow-up cases');
+ // Even supplying a known case row cannot bypass the invoker query RLS.
+ check(await scalar('select public.e2_finance_followup_next(jsonb_populate_record(null::public.finance_cases,jsonb_build_object(\'id\',$1::text)))',[c.id]),null,'Forged computed-field input cannot reveal hidden bank dates');
+ await root();await db.query('update public.finance_cases set office_admin=$2 where id=$1',[c.id,office2]);
+ await as(office);check(await scalar('select count(*)::int from public.finance_applications where next_followup_on is not null'),0,'Reassignment hides reminders from former Admin');await deny(()=>follow(fa),'Reassigned Admin loses write access immediately');
+ await as(office2);fa=await getApp(fa.id);fa=await follow(fa,'complete',tomorrow);check(dateOf(fa.next_followup_on),tomorrow,'New Admin inherits follow-up responsibility');
+ for(const status of ['approved','rejected','withdrawn']){
+  fa=await outcome(fa,status);check(fa.next_followup_on,null,'Terminal '+status+' ends reminder');
+  check(await stateOf(fa.id),null,'Terminal '+status+' never appears due');
+  await deny(()=>follow(fa),'Terminal bank cannot schedule follow-up');
+  fa=await outcome(fa,'under_review');check(fa.next_followup_on,null,'Reopening does not revive old reminder');fa=await follow(fa);
+ }
+ check(await scalar("select count(*)::int from public.finance_events where application_id=$1 and event='followup_closed'",[fa.id]),3,'Each terminal close has append-only history');
+ await root();await db.exec('rollback');
+
  await db.close();console.log(passed+' synthetic financing workflow/security checks passed. No production calls or data.');
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -86,6 +86,7 @@ export function financingDataMock() {
     export const saveApplication = (...args) => state().mutate('saveApplication', args);
     export const reviewApplication = (...args) => state().mutate('reviewApplication', args);
     export const recordSubmission = (...args) => state().mutate('recordSubmission', args);
+    export const saveFollowup = (...args) => state().mutate('saveFollowup', args);
     export const outcome = (...args) => state().mutate('outcome', args);
     export const selectOffer = (...args) => state().mutate('selectOffer', args);
     export const saveInstitution = (...args) => state().mutate('saveInstitution', args);
@@ -174,6 +175,7 @@ export function initializeFinancingFixture(data) {
       }
       if (method === 'reviewApplication') Object.assign(a, {status: 'ready', revision: a.revision + 1, review_note: args[1]});
       if (method === 'recordSubmission') Object.assign(a, {status: 'submitted', submitted_at: args[1].submitted_at, external_reference: args[1].external_reference, submission_evidence: args[1].evidence, revision: a.revision + 1});
+      if (method === 'saveFollowup') {const p=args[1],prior=a.next_followup_on||null;Object.assign(a,{next_followup_on:p.next_date,followup_note:p.note,revision:a.revision+1});state.history.unshift({id:state.sequence++,application_id:a.id,actor:state.user.id,event:'followup_'+p.action,note:p.note,created_at:'2026-12-07T00:00:00Z',evidence:{previous_date:prior,next_date:p.next_date}});}
       if (method === 'outcome') {
         const p=args[1];
         Object.assign(a,copy(p),{status:p.next_status,revision:a.revision+1,
