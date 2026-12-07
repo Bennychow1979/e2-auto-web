@@ -6,6 +6,12 @@ An alternate bank with `alt.only` remains restricted to its listed plates.
 When `alt.only` is absent, matching alternate-bank account length and prefix
 are accepted as a second bank. Primary-bank validation remains unchanged.
 
+The account-entry preview and saved Pay to panel choose the alternate bank
+when both its account length and prefix match. This corrects the former
+primary-bank label on GFS CIMB accounts, including allowed legacy accounts.
+Bank display is independent of the plate allowlist; account acceptance still
+uses that allowlist. GFS WhatsApp already chooses the bank by account length.
+
 The code can deploy before the private settings change. To enable GFS CIMB,
 run the preflight SELECT in `scripts/ops/rental-gfs-cimb-settings.sql` against
 the intended production project and verify CIMB, 14 digits and prefix `9872`.

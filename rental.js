@@ -377,7 +377,8 @@ function payTo(code, acc, plate, ref2){
   const f = rule(code); if (!f) return '';
   const d = (acc||'').replace(/\D/g,'');
   if (code === 'CARSOME') return `JomPAY Biller 82008 · Ref-1 ${plate||'?'} · Ref-2 ${ref2||'?'}`;
-  return `${f.bank} ${d}${f.acct_suffix||''}${f.needs_reference ? ' · Reference: ' + (plate||'?') : ''}`;
+  const bank = f.alt && d.length === f.alt.acct_digits && f.alt.acct_prefixes?.some(p => d.startsWith(p)) ? f.alt.bank : f.bank;
+  return `${bank} ${d}${f.acct_suffix||''}${f.needs_reference ? ' · Reference: ' + (plate||'?') : ''}`;
 }
 
 /* ---------- WhatsApp payment details ---------- */
