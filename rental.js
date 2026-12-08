@@ -459,6 +459,15 @@ function partnerPhone(n){ const p = partnerList().find(x => x.name === n); retur
 function allFins(){ return [...FINS, ...settings.financiers.filter(f => !FINS.some(x => x.code === f.code))]; }
 function allAgents(){ return [...new Set([...AGENTS, ...settings.agents, ...rows.map(r => r.agent).filter(Boolean)])].sort(); }
 async function saveSettings(){ const saved=await db.doc('settings/lists').set({ ...settings, updated_at: new Date().toISOString(), by: me.name || me.id || '?' },settingsRevision); settingsRevision=saved.data()._rental_revision; }
+// Settings table shows the second bank too (alt without only = also accepted;
+// alt with only = legacy bank for the listed plates).
+function payVia(f){ return f.alt && !f.alt.only ? `${f.bank||''} / ${f.alt.bank}` : (f.bank||''); }
+function settingsRule(f){
+  const main = f.acct_digits ? f.acct_digits+' 位'+(f.acct_prefixes?.length?' 开头 '+f.acct_prefixes.join('/'):'') : (f.fixed_account?'固定户口':'未设规则 no rule');
+  if (!f.alt) return main;
+  const alt = `${f.alt.bank} ${f.alt.acct_digits} 位开头 ${(f.alt.acct_prefixes||[]).join('/')}`;
+  return f.alt.only ? `${main}；${alt} 只限 ${f.alt.only.join(', ')}` : `${f.bank} ${main}；或 ${alt}`;
+}
 function openSettings(){
   if (!canEdit()) return;
   resetPanel('settings');
@@ -468,7 +477,7 @@ function openSettings(){
   <div class="row" style="margin-top:8px"><input id="s_agent" placeholder="新 agent 名字 New agent" style="flex:1"><button class="btn primary" id="s_addAgent">+ 加 Add</button></div>
   <h2 style="margin-top:18px">财务公司 Financiers</h2>
   <table class="pays"><thead><tr><th>代号 Code</th><th>全名 Full name</th><th>付款银行 Pay via</th><th>户口规则 Rule</th></tr></thead><tbody>
-  ${allFins().map(f => `<tr><td><b>${esc(f.code)}</b></td><td>${esc(f.name||'')}</td><td>${esc(f.bank||'')}</td><td class="hint">${esc(f.acct_digits ? f.acct_digits+' 位'+(f.acct_prefixes?.length?' 开头 '+f.acct_prefixes.join('/'):'') : (f.fixed_account?'固定户口':'未设规则 no rule'))}</td></tr>`).join('')}
+  ${allFins().map(f => `<tr><td><b>${esc(f.code)}</b></td><td>${esc(f.name||'')}</td><td>${esc(payVia(f))}</td><td class="hint">${esc(settingsRule(f))}</td></tr>`).join('')}
   </tbody></table>
   <div class="row" style="margin-top:8px"><input id="s_code" placeholder="代号 Code (e.g. OE)" style="width:120px"><input id="s_name" placeholder="全名 Full name" style="flex:1"><input id="s_bank" placeholder="付款银行 Pay via" style="width:130px"><button class="btn primary" id="s_addFin">+ 加 Add</button></div>
   <p class="hint">新加的财务公司先不验证户口格式，规则由管理层核实后设定。 New financiers are saved without an account rule; rules are set by management.</p>

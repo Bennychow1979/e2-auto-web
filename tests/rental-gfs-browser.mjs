@@ -30,6 +30,12 @@ try{
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin+'/rental.html?scenario='+scenario);
   await expect(page.locator('#rentalStatus')).toContainText('已读取 1 台');
+  // Settings table must show the second bank, not only the primary one.
+  await page.evaluate(()=>document.querySelector('#btnSettings').click());
+  const gfsRow=page.locator('table.pays tr',{has:page.locator('b',{hasText:/^GFS$/})});
+  if(scenario==='open'){await expect(gfsRow.locator('td').nth(2)).toHaveText('MBB / CIMB');await expect(gfsRow.locator('td').nth(3)).toHaveText('MBB 12 位 开头 5005；或 CIMB 14 位开头 9872');}
+  else{await expect(gfsRow.locator('td').nth(2)).toHaveText('MBB');await expect(gfsRow.locator('td').nth(3)).toHaveText('12 位 开头 5005；CIMB 14 位开头 9872 只限 LEGACY1');}
+  await page.evaluate(()=>closeDrawer());
   await page.locator('tr[data-id="DEMO1"] b').first().click();await page.locator('#btnEdit').click();
   await expect(page.locator('#e_account_no')).toHaveText('');
   // Invalid length and prefix must stay blocked, including after opening the second bank.
