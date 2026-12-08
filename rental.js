@@ -344,7 +344,7 @@ async function removeHandover(r, idx){
   await db.collection('contracts').doc(r.id).update({ handovers: list, history: stamp(r, '删除一笔交接记录') }, r._rental_revision);
 }
 
-/* ---------- account rules (mirrors rental_financiers; DB trigger re-checks on save) ---------- */
+/* ---------- account rules (mirrors rental_settings.financiers; checked in the page only — no database account check) ---------- */
 function rule(code){ return fins.find(f => f.code === code); }
 function finName(code){ const f = rule(code); return f ? (f.name || f.code) : (code || ''); }
 function ruleText(f){
