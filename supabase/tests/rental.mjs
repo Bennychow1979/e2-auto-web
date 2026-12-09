@@ -1,5 +1,6 @@
 import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const db=new PGlite();
 await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
@@ -25,6 +26,7 @@ await db.exec(await readFile(new URL('../migrations/20261120151522_rental_move_p
 await db.exec(await readFile(new URL('../migrations/20261121063232_rental_pending_booking_guards.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261123131607_rental_payment_void_counts.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261204135911_rental_ready_booking.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../migrations/20261209005628_rental_conflict_no_retry.sql',import.meta.url),'utf8'));
 await db.query('insert into staff_profiles values($1,$2),($3,$4)',[ids.admin,'  Demo Admin  ',ids.office_admin,'   ']);
 const as=async role=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[ids[role]||'']);await db.exec('set role '+(role==='anon'?'anon':'authenticated'));};
 const q=async(sql,args=[])=> (await db.query(sql,args)).rows;
@@ -284,5 +286,28 @@ console.log('PASS voided instalments excluded from SQL totals, legacy paid count
  const duplicate={...original,financiers:[gfs,gfs]};await db.query("update rental_settings set data=$1 where id='lists'",[duplicate]);
  await assert.rejects(()=>db.exec(operation),/exactly one/);
  console.log('PASS guarded GFS settings update: exact scope/order, revision and audit, stale write rejection, idempotence and fail-closed rule checks');
+}
+// --- revision conflicts must not be retryable (PostgREST retries SQLSTATE 40001 forever) ----------
+{
+ await db.exec('reset role');
+ const leftover=(await q("select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prosrc like '%40001%'")).map(r=>r.proname);
+ assert.deepEqual(leftover,[],'no public function may raise 40001');
+ const code=async fn=>{try{await fn();}catch(e){return [e.code,e.message];}assert.fail('expected a conflict');};
+ await as('admin');
+ const row=(await q("select id,revision from rental_contracts where coalesce(data->>'car_status','')<>'MOVED' order by id limit 1"))[0];
+ assert.deepEqual(await code(()=>save('contracts',row.id,{note:'stale'},row.revision+5,true)),['PT409','Record changed. Refresh and try again; your change was not saved.']);
+ assert.deepEqual(await code(()=>move(row.id,'STALE9','STALE9',row.revision+5)),['PT409','Record changed. Refresh and try again; your change was not saved.']);
+ await as('super_admin');const acc=(await q('select * from rental_list_access()')).find(a=>a.user_id===ids.admin);
+ assert.deepEqual(await code(()=>grant('admin',true,acc.revision+5)),['PT409','Permissions changed. Refresh before saving.']);
+ await db.exec('reset role');
+ // rollback restores the previous code exactly, and the migration is fail-closed on a second run
+ const before=(await q("select md5(string_agg(pg_get_functiondef(p.oid),'' order by p.proname)) m from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('rental_save','rental_move_plate','rental_set_access')"))[0].m;
+ await assert.rejects(()=>db.exec(readFileSync(new URL('../migrations/20261209005628_rental_conflict_no_retry.sql',import.meta.url),'utf8')),/exactly one 40001/);
+ await db.exec(readFileSync(new URL('../proposals/rental-conflict-no-retry-rollback.sql',import.meta.url),'utf8'));
+ assert.equal((await q("select count(*)::int n from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prosrc like '%errcode=''40001''%'"))[0].n,3);
+ await db.exec(readFileSync(new URL('../migrations/20261209005628_rental_conflict_no_retry.sql',import.meta.url),'utf8'));
+ const after=(await q("select md5(string_agg(pg_get_functiondef(p.oid),'' order by p.proname)) m from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('rental_save','rental_move_plate','rental_set_access')"))[0].m;
+ assert.equal(after,before,'rollback + reapply is exact');
+ console.log('PASS rental revision conflicts return PT409 (HTTP 409, not retried), messages unchanged; rollback exact; migration fail-closed');
 }
 await db.close();
