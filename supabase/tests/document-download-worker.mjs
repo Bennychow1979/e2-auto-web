@@ -137,3 +137,13 @@ test('all four document consumers use broker; JWT verification on; server defaul
  assert.match(readFileSync('supabase/functions/e2-document-download/index.ts','utf8'),/E2_DOCUMENT_DOWNLOAD_ENABLED/);
  assert.doesNotMatch(readFileSync('document-download.mjs','utf8'),/SERVICE_ROLE|createSigned|storage\.from/);
 });
+test('geran library files: only the vehicle-gerans bucket is accepted for source geran',async()=>{
+ const geranManifest={...manifest,bucket:'vehicle-gerans'};
+ let r=await setup({resolve:async()=>({...geranManifest})}).handler(req(tokens.a,{source:'geran',file_id}));
+ assert.equal(r.status,200);noCache(r);
+ const wrong=setup({resolve:async()=>({...manifest})});r=await wrong.handler(req(tokens.a,{source:'geran',file_id}));
+ assert.equal(r.status,503);assert.equal(wrong.state.reads,0,'Intake bucket manifest is never read for a geran request');
+ const cross=setup({resolve:async()=>({...geranManifest})});r=await cross.handler(req(tokens.a,{source:'intake',file_id}));
+ assert.equal(r.status,503);assert.equal(cross.state.reads,0,'Geran manifest is never read as an intake document');
+ for(const source of ['constructor','__proto__','toString']){r=await setup().handler(req(tokens.a,{source,file_id}));assert.equal(r.status,400);}
+});

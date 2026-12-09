@@ -35,12 +35,12 @@ export const institutions = [
   {id: ids.portal, name: 'Synthetic Portal Bank', kind: 'bank', active: true, revision: 1, portal_url: 'https://portal.example.test/financing', email_to: null, required_documents: ['Identity document', 'Three months of statements']},
   {id: ids.email, name: 'Synthetic Email Credit', kind: 'credit_company', active: true, revision: 1, portal_url: null, email_to: 'financing@example.test', required_documents: ['Identity document']},
 ];
-export function fixture({role = 'office_admin', userId, tracking = true, handed = true, assigned = true, dispatcher = true, caseOverrides = {}, sourceOverrides = {}, applications = [], history = [], defer = []} = {}) {
+export function fixture({role = 'office_admin', userId, tracking = true, handed = true, assigned = true, dispatcher = true, caseOverrides = {}, sourceOverrides = {}, applications = [], history = [], defer = [], caseVehicle = undefined, gerans = []} = {}) {
   const user = {id: userId || ({sales: ids.sales, office_admin: ids.office, admin: ids.other, super_admin: ids.super}[role]), role};
   user.is_dispatcher = user.id === ids.coordinator && dispatcher;
   return {
     ids, user, source: {...source,...sourceOverrides}, files, staff: staff.map(member => ({...member, ...(member.user_id === ids.coordinator ? {is_dispatcher: dispatcher} : {})})), institutions, applications, history, tracking, defer,
-    bytes: [...pdfBytes],
+    bytes: [...pdfBytes], caseVehicle, gerans,
     financeCase: {
       id: ids.case, case_name: 'Synthetic test applicant', revision: 1, content_revision: 1,
       salesperson: ids.sales, coordinator: handed ? ids.coordinator : null, office_admin: handed && assigned ? ids.office : null,
@@ -92,6 +92,13 @@ export function financingDataMock() {
     export const saveInstitution = (...args) => state().mutate('saveInstitution', args);
     export const download = (...args) => state().download(...args);
     export const signOut = () => state().signOut();
+    export const geranSearch = (...args) => state().geranSearch(...args);
+    export const openGeran = (...args) => state().openGeran(...args);
+    export const setCaseVehicle = (...args) => state().mutate('setCaseVehicle', args);
+    export const ackVehicleNotice = (...args) => state().mutate('ackVehicleNotice', args);
+    export const stockLabel = s => ({in_stock: '在库 In stock', reserved: '已订 Reserved', sold: '已售 (Sold)', not_in_stock: '不在库存 Not in stock'}[s?.status] || '—');
+    export const geranState = g => !g ? '未附车卡 No geran' : g.verify_state === 'rejected' ? '已退回 Rejected' : g.usable || g.verify_state === 'verified' ? '已核对 Verified' : g.read_state === 'unclear' ? '不清楚，需要清楚版本 Unclear' : '待核对 Needs checking';
+    export const describeGeran = g => {const d = g?.summary || {}; return [d.brand, d.model, d.variant, d.engine_cc, d.manufacture_year].filter(Boolean).join(' ');};
   `;
 }
 
@@ -139,6 +146,7 @@ export function initializeFinancingFixture(data) {
     state.calls.push({method: 'load', args});
     const value = {source: copy(state.source), files: copy(state.files), workspace: state.tracking ? {
       case: copy(state.financeCase), applications: copy(state.applications), institutions: copy(state.institutions), staff: copy(state.staff), history: copy(state.history),
+      ...(state.caseVehicle === undefined ? {} : {case_vehicle: copy(state.caseVehicle)}),
     } : null};
     try {await state.wait('load'); return value;} finally {state.finish('load');}
   };
@@ -149,6 +157,12 @@ export function initializeFinancingFixture(data) {
       if (!state.files.some(file => file.path === args[1])) throw Error('Unexpected synthetic file path.');
       return new Blob([new Uint8Array(state.bytes)], {type: 'application/pdf'});
     } finally {state.finish('download');}
+  };
+  state.geranSearch = async (...args) => {state.calls.push({method: 'geranSearch', args}); return copy(state.gerans || []);};
+  state.openGeran = async (...args) => {
+    state.calls.push({method: 'openGeran', args});
+    if (!(state.gerans || []).some(g => g.id === args[0]) && state.caseVehicle?.geran?.id !== args[0]) throw Error('Unexpected synthetic geran.');
+    return new Blob([new Uint8Array(state.bytes)], {type: 'application/pdf'});
   };
   state.signOut = async () => {
     state.calls.push({method: 'signOut', args: []}); state.auth('SIGNED_OUT', null);
@@ -189,6 +203,16 @@ export function initializeFinancingFixture(data) {
             offer_rate:a.offer_rate,offer_tenure_months:a.offer_tenure_months})});
       }
       if (method === 'selectOffer') Object.assign(c, {selected_application_id: args[1].id, selection_evidence: args[2], revision: c.revision + 1});
+      if (method === 'setCaseVehicle') {
+        const p = args[1], g = (state.gerans || []).find(row => row.id === p.geran) || state.caseVehicle?.geran;
+        if (!p.confirmed_with) throw Error('Record who confirmed this vehicle: Salesman or Edda.');
+        state.caseVehicle = {...state.caseVehicle, geran_attached: true, geran_verified: !!g?.usable, plate: g?.plate, test_loan: !!g?.test_loan, stock: g?.stock,
+          case_vehicle_id: p.stock, price: p.price, confirmed_with: p.confirmed_with, note: p.note, geran: copy(g), can_edit: true,
+          notice_pending: state.applications.some(row => row.submitted_at) || !!state.caseVehicle?.notice_pending};
+        Object.assign(c, {revision: c.revision + 1});
+        state.applications.filter(row => row.status === 'ready').forEach(row => Object.assign(row, {status: 'draft', revision: row.revision + 1}));
+      }
+      if (method === 'ackVehicleNotice') {state.caseVehicle.notice_pending = false; Object.assign(c, {revision: c.revision + 1});}
       if (method === 'saveInstitution') throw Error('Institution mutation not part of this browser fixture.');
       return copy(method === 'start' || ['review', 'handoff', 'selectOffer'].includes(method) ? c : a || null);
     } finally {state.finish(method);}

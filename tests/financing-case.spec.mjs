@@ -7,6 +7,7 @@ import {application, fixture, financingDataMock, ids, initializeFinancingFixture
 const mock = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(financingDataMock())}`);
 const actualDataSource = await readFile(new URL('../financing-data.js', import.meta.url), 'utf8');
 const actualExports = [...actualDataSource.matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(\w+)/g)].map(match => match[1]);
+for (const [, list] of actualDataSource.matchAll(/export\s*\{([^}]+)\}\s*from/g)) actualExports.push(...list.split(',').map(item => item.trim().split(/\s+as\s+/).pop()));
 for (const name of ['db', ...actualExports]) {
   if (!(name in mock)) throw Error(`financing-data.js export is not mocked: ${name}`);
 }

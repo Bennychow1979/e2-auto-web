@@ -50,3 +50,8 @@ verify_jwt = true
 # Local candidate; handler also defaults off and checks live Auth/session/ACL.
 [functions.e2-document-download]
 verify_jwt = true
+
+# Staff Auth + active Super Admin / Office Admin checked in the handler; daily
+# run uses a one-use database token. Default off (E2_GERAN_LIBRARY_ENABLED).
+[functions.e2-geran-library]
+verify_jwt = false
