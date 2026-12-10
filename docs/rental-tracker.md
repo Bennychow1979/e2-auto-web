@@ -308,3 +308,17 @@ Migration `20261123131607_rental_payment_void_counts.sql` makes `rental_contract
 The implementation is based on current main, preserving the pending-disbursement/booking validator, closed-contract booking evidence, deposit-inclusive conversion totals, WhatsApp preview/copy filtering and logout guards. It does not overwrite those protections with the older uploaded frontend. Payment edit and void-reason drafts are restored after saving another panel section; stale revisions cannot overwrite another person's update. Unknown legacy payment methods remain selected when editing unrelated fields. Late payment responses do not repopulate private UI or messages after logout.
 
 Validation: `npm run check`, `node supabase/tests/rental.mjs`, `tests/rental-payment-fix-browser.mjs`, `tests/rental-payment-regression.mjs`, and the existing rental booking, pending, general, stock and audit browser suites. Tests use isolated synthetic data. `.github/workflows/rental-checks.yml` runs the database and browser suites on relevant changes.
+
+## Deal cancelled close reason (2026-12-10)
+
+New close reason `CANCELLED` (交易取消): the owner cancelled the sale or the loan
+failed, so the car never came in for rent. It counts as closed everywhere
+(lists, reminders, agent stock, new-booking guard) and keeps its loan, booking
+history and audit. Closing as CANCELLED is refused while a reservation is still
+active (cancel it and refund the deposit first) or while the car is with a renter
+(record the return first); the frontend checks first and the database enforces it.
+Other close reasons behave as before. Reopen still restores the record.
+
+Apply `20261210081006_rental_deal_cancelled.sql` before deploying `rental.js`.
+It only patches the internal `rental_validate_booking` helper and stops without
+changes if that function differs. Rollback: `supabase/proposals/rental-deal-cancelled-rollback.sql`.

@@ -127,7 +127,7 @@ function derive(c){
     r.od_amount_est = Math.max(0, monthsDue - r.paid_count) * (Number(c.monthly)||0);
   } else { r.next_due = null; r.days_left = null; r.od_amount_est = 0; }
   r.moved = c.car_status === 'MOVED';
-  const closed = ['RETURNED','OWNER TAKE BACK','REDEEM','AUCTIONED','LOST'].includes(c.car_status);
+  const closed = ['RETURNED','OWNER TAKE BACK','REDEEM','AUCTIONED','LOST','CANCELLED'].includes(c.car_status);
   // Loan approved but not yet disbursed: account no / first payment date unknown, car can be listed (pre-booking) but not handed over.
   r.pending = c.pending_disbursement === true;
   // Pre-booking: a renter reserved the car (deposit paid) before handover; converted to a rent-out later.
@@ -819,6 +819,9 @@ async function voidHand(cid, idx){
 }
 async function closeContract(r){
   const reason = $('#c_reason').value; if (!reason) { toast('请选原因 Select reason'); return; }
+  // Deal cancelled before the car came in: nobody may still hold a reservation or the car.
+  if (reason === 'CANCELLED' && r.booking) { toast('⚠ 先取消预订、退订金，再按交易取消 Cancel the reservation first'); return; }
+  if (reason === 'CANCELLED' && r.rented) { toast('⚠ 车还在租客那里，先记录车已收回 Record the car returned first'); return; }
   if (r.check) {
     const box = $('#closeCheck');
     if (box.hidden) { box.hidden = false; toast('⚠ 这台车还有待核实事项，先选怎么处理 Pending item — choose first'); return; }
@@ -1027,7 +1030,7 @@ async function openDetail(id, refresh){
   </div>` : ''}
   ${canEdit() ? `<div class="row" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
     <button class="btn" id="btnEdit">修改贷款 / 车主资料 Edit loan data</button>
-    ${r.status!=='CLOSED' ? `<select id="c_reason"><option value="">结束合约原因 Close reason…</option><option value="OWNER TAKE BACK">车主取回 OWNER TAKE BACK</option><option value="AUCTIONED">贷款公司已拍卖 AUCTIONED BY FINANCIER</option><option value="LOST">失联/追不回 LOST / UNTRACEABLE</option></select><button class="btn danger" id="btnClose">结束合约 Close</button>` : `<button class="btn" id="btnReopen">重新开启 Reopen</button>`}
+    ${r.status!=='CLOSED' ? `<select id="c_reason"><option value="">结束合约原因 Close reason…</option><option value="CANCELLED">交易取消（车主取消卖车 / 贷款不成，车没进来租）DEAL CANCELLED</option><option value="OWNER TAKE BACK">车主取回 OWNER TAKE BACK</option><option value="AUCTIONED">贷款公司已拍卖 AUCTIONED BY FINANCIER</option><option value="LOST">失联/追不回 LOST / UNTRACEABLE</option></select><button class="btn danger" id="btnClose">结束合约 Close</button>` : `<button class="btn" id="btnReopen">重新开启 Reopen</button>`}
   </div>
   <div id="closeCheck" hidden class="card" style="border-color:var(--warn);background:var(--warn-bg);color:var(--warn);margin-top:8px">
     <b>⚠ 待核实：${esc(r.check_note||'')}</b><br>
