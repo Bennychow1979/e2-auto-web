@@ -1,11 +1,11 @@
 import {financingEnabled} from './financing-feature.mjs';
 // Do not initialize staff Auth or query new schema before rollout activation.
 const enabled=financingEnabled();
-const api=enabled?await import('./financing-data.js?v=followup-1'):null;
+const api=enabled?await import('./financing-data.js?v=finance-basic-1'):null;
 import {esc, rm} from './loan-ui.js';
 import {checklist, categoryProgress} from './document-fields.js';
 import {createDocumentPreview} from './document-preview.js?v=pdf-preview-1';
-import {uuid, label, items, portalURL, emailAddress, localDateTime, isoDateTime, offerNumber, emailReviewText} from './financing-core.mjs';
+import {uuid, label, items, staffMissingItems, isSystemMissingItem, isChangeNotice, portalURL, emailAddress, localDateTime, isoDateTime, offerNumber, emailReviewText} from './financing-core.mjs?v=finance-basic-1';
 
 const $ = id => document.getElementById(id), main = $('financeMain');
 const params = new URLSearchParams(location.search), sourceKind = params.get('source'), sourceId = params.get('id');
@@ -94,6 +94,10 @@ function render(message = '') {
   const canSupplement = assisted && c?.salesperson === user.id && !c?.selected_application_id &&
     ((source.status==='Needs information' && c?.review_state!=='complete') || applications.some(a=>a.submitted_at && a.status==='needs_information'));
   const ready = c?.review_state === 'complete' && c.reviewed_content_revision === c.content_revision;
+  // "Items to follow up": real missing items only. Change notices (customer
+  // updated details/files) are not missing items; live system checks are.
+  const changeNotice = c && c.review_state !== 'complete' && (c.missing_items || []).some(isChangeNotice);
+  const followItems = c ? [...new Set([...(c.missing_items || []).filter(item => !isChangeNotice(item) && item !== 'Choose a vehicle'), ...(c.review_state === 'complete' ? [] : (w?.required_missing || []).filter(item => item !== 'Choose a vehicle'))])] : [];
   const canProcess = office && c.handed_at && ready;
   const selected = applications.find(a => a.id === c?.selected_application_id);
   const legacyHandover = !c && sourceKind==='intake' && !!source.handed_at;
@@ -106,9 +110,12 @@ function render(message = '') {
     <section class="financeOwners"><p><strong>Salesman</strong><span>${esc(person(c.salesperson))}</span></p><p><strong>Case coordinator</strong><span>${esc(person(c.coordinator))}</span></p><p><strong>Submission Admin</strong><span>${esc(person(c.office_admin))}</span></p><p><strong>${esc(label(c.review_state))}</strong><span>${c.handed_at ? 'Handed over ' + esc(date(c.handed_at)) : 'Salesman review before handover'}</span></p></section>
     ${selected ? `<p class="financeNotice">Customer-selected offer: ${esc(selected.institution_name || institutions.find(i => i.id === selected.institution_id)?.name || 'Institution')} · ${rm(selected.offer_amount)} · ${esc(selected.offer_rate)}% · ${esc(selected.offer_tenure_months)} months. Instruction recorded: ${esc(c.selection_evidence)}</p>` : ''}
     ${canSupplement ? `<p><a class="secondary" href="staff-assisted-intake.html?add=${encodeURIComponent(source.id)}">Upload requested files for this customer →</a></p>` : ''}
-    ${c.missing_items?.length ? `<section class="financeSection"><h2>Items to follow up.</h2><ul>${c.missing_items.map(item => `<li>${esc(item)}</li>`).join('')}</ul><p>This is an internal request record. Contact the customer through your approved channel; no message has been sent automatically.  ${assisted?'Use the same staff application for requested files.':sourceKind === 'intake' ? 'Salesman follow-up is required: this guest invitation cannot reopen the submitted case or upload extra files. A separate secure supplemental-upload process is not part of this version.' : 'The registered customer can use their existing application and document pages when information is requested.'}</p></section>` : ''}
+    ${assisted && sales && !source.vehicle_id && !c.handed_at ? `<p class="financeNotice">Vehicle not decided yet — that is fine. The Submission Admin confirms the car with you or Edda at bank submission. / 尚未定车没关系，送银行时由 Submission Admin 跟你或 Edda 确认。 <a class="secondary" href="intake-workspace.html?received=${encodeURIComponent(source.id)}">Note the customer’s car →</a></p>` : ''}
+    ${followItems.length ? `<section class="financeSection"><h2>Items to follow up.</h2><ul>${followItems.map(item => `<li>${esc(item)}</li>`).join('')}</ul><p>This is an internal request record. Contact the customer through your approved channel; no message has been sent automatically.  ${assisted?'Use the same staff application for requested files.':sourceKind === 'intake' ? 'Salesman follow-up is required: this guest invitation cannot reopen the submitted case or upload extra files. A separate secure supplemental-upload process is not part of this version.' : 'The registered customer can use their existing application and document pages when information is requested.'}</p></section>` : ''}
+    ${!followItems.length && changeNotice ? `<p class="financeNotice">Customer details or documents were updated and nothing is missing now. Review again and hand over. / 客户资料或文件已更新，目前没有缺件，请重新审核后交接。</p>` : ''}
     ${sales ? `<section class="financeSection"><h2>1. Salesman completeness review.</h2><p>Review the customer details in the original application and every required document below. Record missing items before handover. Upload counts do not verify authenticity or legibility.</p><form data-action="review">
-      ${textArea('missing','Missing items, one per line', (c.missing_items || []).join('\n'), 'maxlength="6000"')}
+      ${textArea('missing','Missing items, one per line', staffMissingItems(c.missing_items).join('\n'), 'maxlength="6000"')}
+      ${(c.missing_items || []).some(isSystemMissingItem) ? '<p class="financeHint">System items such as changed documents, vehicle or required files are rechecked automatically when you save. Do not type them here. / 系统项目（文件变更、选车、必需文件）保存时会自动重新检查，不用填在这里。</p>' : ''}
       ${textArea('note','Review / customer follow-up note', c.review_note, 'required')}
       ${check('details','I have checked the customer details and vehicle.',false)}
       ${check('documents','I have opened and checked the required documents and statement months.',false)}
@@ -116,6 +123,7 @@ function render(message = '') {
     ${sales && ready && !c.handed_at ? `<section class="financeSection"><h2>2. Hand over to case coordinator.</h2><form data-action="handoff"><label class="field"><span>Receiving coordinator</span><select name="office" required><option value="">Choose the receiving coordinator</option>${options(coordinators,c.coordinator,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Handover note','','required')}${check('access','I confirm the case is complete. This coordinator will receive its details and documents, then assign the Submission Admin.')}<button class="primary">Hand over complete case →</button><p class="financeHint">${coordinators.length ? 'The coordinator receives the case and controls Admin assignment.' : 'No receiving coordinator is configured. Super Admin must verify the staff identity and enable the dispatcher capability before handover.'}</p></form></section>` : ''}
     ${canAssign ? `<section class="financeSection" id="assignment"><h2>Assign the Submission Admin.</h2><p>Your coordinator capability covers all submitted loan cases. You can assign or reassign this Admin after Salesman handover. Submission actions belong to the assigned Admin.</p><form data-action="assign-admin" data-current-admin="${esc(c.office_admin || '')}"><label class="field"><span>Responsible Submission Admin</span><select name="office" required><option value="">Choose the Admin</option>${options(officeChoices,c.office_admin,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Assignment / reassignment reason','','required')}${check('access','Give this Admin access to the case and its documents. The previous Admin loses assigned-case access unless separately authorized as a global loan coordinator or Super Admin.')}<p class="financeHint" data-assignment-hint role="status"></p><button class="primary" disabled>Save Admin assignment</button></form></section>` : ''}
     ${c.handed_at && !c.office_admin ? `<p class="financeNotice">Awaiting ${esc(person(c.coordinator))} to assign the Submission Admin.</p>` : ''}
+    ${c.handed_at ? vehicleHTML(w?.case_vehicle) : ''}
     <section class="financeSection"><h2>Bank & credit applications.</h2><p>Each institution has its own submission, reference, follow-up and offer. Approval is not disbursement or delivery.</p>
       ${applications.length?`<ul aria-label="Lender follow-up overview">${applications.map(a=>`<li><strong>${esc(a.institution_name||institutions.find(i=>i.id===a.institution_id)?.name||'Institution')}</strong> · ${esc(label(a.status))} · ${esc(person(a.assignee||c.office_admin))}${a.missing_documents?.length?` · Needs: ${esc(a.missing_documents.join('; '))}`:(a.status==='under_review'?' · Awaiting lender response':'')}</li>`).join('')}</ul>`:''}${!ready && c.handed_at ? '<p class="financeNotice">Customer details or files need Salesman review before further submissions.</p>' : ''}
       ${applications.map(a => applicationHTML(a,{c,files,institutions,staff,person,canProcess,office,history:w.history || []})).join('') || '<p>No lender applications recorded yet.</p>'}
@@ -130,6 +138,31 @@ function render(message = '') {
   if(location.hash==='#assignment')$('assignment')?.scrollIntoView({block:'start'});
   $('financeRefresh').onclick=()=>{if(!busy && confirmDiscard())void refresh('Case refreshed. Review any changes before continuing.');};
   if ($('startFinance')) $('startFinance').onclick = () => change(()=>api.start(sourceKind,sourceId),'Case tracking started. Review completeness before handover.');
+}
+// Vehicle decided by the Submission Admin at bank submission (车辆). Gerans
+// still come from Drive "2. RC GERAN COPY" until the geran library launches.
+let stockResults = [];
+const stockText = s => ({in_stock: '在库 In stock', reserved: '已订 Reserved', sold: '已售 (Sold)'}[s?.status] || '');
+const stockOption = (v, selected, prefix = '') => `<option value="${esc(v.vehicle_id)}" ${selected ? 'selected' : ''}>${esc([prefix + v.plate, v.label, stockText(v)].filter(Boolean).join(' · '))}</option>`;
+function vehicleHTML(cv) {
+  if (!cv) return '';
+  const current = cv.stock ? [cv.stock.plate, cv.stock.label, stockText(cv.stock)].filter(Boolean).join(' · ')
+    : cv.outside ? ['不在库存 Not in stock', cv.outside, cv.outside_plate].filter(Boolean).join(' · ') : 'Vehicle not decided / 未定车';
+  const pre = cv.stock || (!cv.decided && cv.source) || null;
+  const options = [pre ? stockOption(pre, !cv.outside, cv.stock ? '' : 'Salesman: ') : '', ...stockResults.filter(r => r.vehicle_id !== pre?.vehicle_id).map(r => stockOption(r, false))].join('');
+  return `<section class="financeSection" id="caseVehicle"><h2>Vehicle for bank submission · 送银行的车</h2>
+    <p><strong>${esc(current)}</strong>${cv.price ? ' · RM' + esc(Number(cv.price).toLocaleString('en-MY')) : ''}${cv.confirmed_with ? ' · Confirmed with ' + (cv.confirmed_with === 'edda' ? 'Edda' : 'Salesman') : ''}</p>
+    ${cv.notice_pending ? `<p class="financeNotice"><strong>车辆已更换，需通知银行 Vehicle changed after bank submission — tell the bank.</strong></p>${cv.can_edit ? `<form data-action="vehicle-notice">${textArea('note','How and when was the bank told? / 如何通知银行','','required minlength="10" maxlength="500"')}<button class="secondary">Bank has been told</button></form>` : ''}` : ''}
+    ${cv.unmatched ? `<p class="financeNotice">未配对 Not matched: the Salesman’s car ${esc(cv.source.plate)} differs from ${esc(cv.plate)}. Confirm which car goes to the bank.</p>` : ''}
+    ${cv.can_edit ? `<form data-action="case-vehicle"><div class="financeGeranSearch"><label class="field"><span>Find a stock car (plate, or model and year)</span><input name="q" type="search" maxlength="80" autocomplete="off" placeholder="e.g. VGN2008 or CITY 2020"></label><button type="button" class="secondary" data-stock-search>Search stock</button></div>
+      <label class="field"><span>Car for this bank submission (在库 / 已订 / 已售)</span><select name="vehicle"><option value="">${options ? 'Choose the car' : 'Search stock first, or choose “not in stock”'}</option>${options}<option value="outside" ${cv.outside ? 'selected' : ''}>不在库存 Not in stock (test loan / pre-order)</option></select></label>
+      <div class="financeGrid" data-outside ${cv.outside ? '' : 'hidden'}>${field('outside','Not in stock: model and year (e.g. HONDA CITY 1.5 V 2020)','text',cv.outside || '','maxlength="120"')}${field('outside_plate','Plate if known (optional)','text',cv.outside_plate || '','maxlength="20"')}</div>
+      ${field('price','Vehicle price for this application (RM, optional)','number',cv.price ?? '','min="1" max="10000000" step="0.01"')}
+      <fieldset class="field"><legend>Who confirmed this car? / 跟谁确认</legend><label class="checkRow"><input type="radio" name="confirmed_with" value="salesman" required ${cv.confirmed_with === 'salesman' ? 'checked' : ''}><span>Salesman</span></label><label class="checkRow"><input type="radio" name="confirmed_with" value="edda" ${cv.confirmed_with === 'edda' ? 'checked' : ''}><span>Edda</span></label></fieldset>
+      ${textArea('note','Note (optional)',cv.note || '','maxlength="500"')}
+      <p class="financeHint">Take the geran / VOC from Drive “2. RC GERAN COPY” as usual and attach it in the bank application. The car must be decided before submission review. Changing it sends prepared applications back to review.<br>车卡照常从 Drive「2. RC GERAN COPY」拿，附进银行申请。送件审核前一定要先定车；改车后，已准备好的申请要重新审核。</p>
+      <button class="primary">Save vehicle</button></form>`
+    : `<p class="financeHint">${cv.decided ? 'The Submission Admin has decided the car for bank submission.' : 'The Submission Admin confirms the car with you or Edda at bank submission.'}</p>`}</section>`;
 }
 function applicationForm(a, {c, files, institutions, staff}) {
   const choices = institutions.filter(i => i.active || i.id === a?.institution_id);
@@ -243,6 +276,20 @@ main.addEventListener('click', async event => {
     finally {if(!navigated)popup.close();if(user)lock(false);}
     return;
   }
+  const stockSearch=event.target.closest('[data-stock-search]');
+  if(stockSearch && !busy && snapshot && user){
+    const form=stockSearch.closest('form'),query=String(form.elements.q.value||'').trim(),run=epoch;
+    stockSearch.disabled=true;
+    try{
+      const rows=await api.searchStock(query);if(run!==epoch||!user)return;
+      stockResults=rows;const select=form.elements.vehicle,current=select.value;
+      const keep=[...select.options].filter(o=>o.value&&o.value!=='outside'&&o.value===current);
+      select.innerHTML=`<option value="">${rows.length?'Choose the car':'No stock car found — choose “not in stock” if needed'}</option>`+keep.map(o=>o.outerHTML).join('')+rows.filter(r=>r.vehicle_id!==current).map(r=>stockOption(r,false)).join('')+'<option value="outside">不在库存 Not in stock (test loan / pre-order)</option>';
+      select.value=current;
+    }catch(e){if(run===epoch&&user)error(e.message);}
+    finally{stockSearch.disabled=false;}
+    return;
+  }
   const button=event.target.closest('[data-file]');
   if (!button || busy || !snapshot || !user) return;
   const file=snapshot.files.find(file=>file.id===button.dataset.file), run=epoch;
@@ -266,6 +313,7 @@ function updateAssignmentChoice(form) {
 }
 main.addEventListener('input',updateUnsaved);
 main.addEventListener('change',updateUnsaved);
+main.addEventListener('change', event => {const select=event.target.closest('form[data-action="case-vehicle"] select[name="vehicle"]');if(select)select.form.querySelector('[data-outside]').hidden=select.value!=='outside';});
 main.addEventListener('change', event => {
   const form=event.target.closest('form[data-action]');
   if(form?.dataset.action==='followup' && event.target.name==='action' && !busy){const input=form.elements.namedItem('next_date');input.value='';input.disabled=event.target.value==='cancel';input.required=event.target.value==='schedule';updateUnsaved();return;}
@@ -284,6 +332,15 @@ main.addEventListener('submit', event => {
   try {
     switch(form.dataset.action) {
       case 'review': return void save(()=>api.review(c,{details_checked:values.has('details'),documents_checked:values.has('documents'),missing_items:items(get('missing')),review_note:get('note')}));
+      case 'case-vehicle': {
+        const choice=get('vehicle');
+        if(!choice) throw Error('Choose the car, or “not in stock”.');
+        const outside=choice==='outside';
+        if(outside&&!get('outside')) throw Error('Describe the car not in stock: model and year.');
+        return void save(()=>api.setCaseVehicle(c,{stock:outside?null:choice,outside:outside?get('outside'):null,outside_plate:outside?get('outside_plate'):null,
+          price:get('price')?Number(get('price')):null,confirmed_with:get('confirmed_with'),note:get('note')}),'Vehicle saved. Review prepared bank applications again before submitting.');
+      }
+      case 'vehicle-notice': return void save(()=>api.ackVehicleNotice(c,get('note')),'Recorded that the bank was told about the vehicle change.');
       case 'handoff': return void save(()=>api.handoff(c,get('office'),get('note')),'Complete case handed over to the receiving coordinator.');
       case 'assign-admin': if(!get('office') || get('office')===c.office_admin){updateAssignmentChoice(form);return} return void save(()=>api.assignAdmin(c,get('office'),get('note')),'Submission Admin assignment saved.');
       case 'save-application': {

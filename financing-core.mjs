@@ -11,6 +11,21 @@ export function items(value) {
   if (result.length > 30 || result.some(x => x.length > 200)) throw Error('Use up to 30 items, at most 200 characters each.');
   return [...new Set(result)];
 }
+// Items the database adds by itself: change notices from case invalidation and
+// completeness rules it recomputes on every review. Re-sending them from the
+// review form would keep the case in "Missing information" forever.
+const SYSTEM_MISSING = new Set([
+  'Source documents changed. Repeat the Salesman and submission checks.',
+  'Stored document changed. Repeat the Salesman and submission checks.',
+  'Customer details, vehicle, assignment or requested information changed. Repeat the Salesman check.',
+  'Choose a vehicle', 'Choose applicant type', 'Finish or remove incomplete staff uploads',
+  'Salesman must confirm customer details and document readability/completeness',
+]);
+export const isSystemMissingItem = item => SYSTEM_MISSING.has(String(item || '').trim()) ||
+  /^[a-z_]+: (ready file required|\d+ distinct recent months required)$/.test(String(item || '').trim());
+// Customer updated details/files: a reason to review again, not a missing item.
+export const isChangeNotice = item => /changed\. Repeat the Salesman( and submission)? checks?\.$/.test(String(item || '').trim());
+export const staffMissingItems = list => (list || []).filter(item => !isSystemMissingItem(item));
 export function portalURL(value) {
   try {
     const url = new URL(value);

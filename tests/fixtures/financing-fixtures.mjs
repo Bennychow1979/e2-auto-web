@@ -35,12 +35,12 @@ export const institutions = [
   {id: ids.portal, name: 'Synthetic Portal Bank', kind: 'bank', active: true, revision: 1, portal_url: 'https://portal.example.test/financing', email_to: null, required_documents: ['Identity document', 'Three months of statements']},
   {id: ids.email, name: 'Synthetic Email Credit', kind: 'credit_company', active: true, revision: 1, portal_url: null, email_to: 'financing@example.test', required_documents: ['Identity document']},
 ];
-export function fixture({role = 'office_admin', userId, tracking = true, handed = true, assigned = true, dispatcher = true, caseOverrides = {}, sourceOverrides = {}, applications = [], history = [], defer = []} = {}) {
+export function fixture({role = 'office_admin', userId, tracking = true, handed = true, assigned = true, dispatcher = true, caseOverrides = {}, sourceOverrides = {}, applications = [], history = [], defer = [], caseVehicle = undefined, stock = [], requiredMissing = undefined} = {}) {
   const user = {id: userId || ({sales: ids.sales, office_admin: ids.office, admin: ids.other, super_admin: ids.super}[role]), role};
   user.is_dispatcher = user.id === ids.coordinator && dispatcher;
   return {
     ids, user, source: {...source,...sourceOverrides}, files, staff: staff.map(member => ({...member, ...(member.user_id === ids.coordinator ? {is_dispatcher: dispatcher} : {})})), institutions, applications, history, tracking, defer,
-    bytes: [...pdfBytes],
+    bytes: [...pdfBytes], caseVehicle, stock, requiredMissing,
     financeCase: {
       id: ids.case, case_name: 'Synthetic test applicant', revision: 1, content_revision: 1,
       salesperson: ids.sales, coordinator: handed ? ids.coordinator : null, office_admin: handed && assigned ? ids.office : null,
@@ -92,6 +92,9 @@ export function financingDataMock() {
     export const saveInstitution = (...args) => state().mutate('saveInstitution', args);
     export const download = (...args) => state().download(...args);
     export const signOut = () => state().signOut();
+    export const searchStock = (...args) => state().searchStock(...args);
+    export const setCaseVehicle = (...args) => state().mutate('setCaseVehicle', args);
+    export const ackVehicleNotice = (...args) => state().mutate('ackVehicleNotice', args);
   `;
 }
 
@@ -139,6 +142,8 @@ export function initializeFinancingFixture(data) {
     state.calls.push({method: 'load', args});
     const value = {source: copy(state.source), files: copy(state.files), workspace: state.tracking ? {
       case: copy(state.financeCase), applications: copy(state.applications), institutions: copy(state.institutions), staff: copy(state.staff), history: copy(state.history),
+      ...(state.caseVehicle === undefined ? {} : {case_vehicle: copy(state.caseVehicle)}),
+      ...(state.requiredMissing === undefined ? {} : {required_missing: copy(state.requiredMissing)}),
     } : null};
     try {await state.wait('load'); return value;} finally {state.finish('load');}
   };
@@ -150,6 +155,7 @@ export function initializeFinancingFixture(data) {
       return new Blob([new Uint8Array(state.bytes)], {type: 'application/pdf'});
     } finally {state.finish('download');}
   };
+  state.searchStock = async (...args) => {state.calls.push({method: 'searchStock', args}); return copy(state.stock || []);};
   state.signOut = async () => {
     state.calls.push({method: 'signOut', args: []}); state.auth('SIGNED_OUT', null);
   };
@@ -189,6 +195,18 @@ export function initializeFinancingFixture(data) {
             offer_rate:a.offer_rate,offer_tenure_months:a.offer_tenure_months})});
       }
       if (method === 'selectOffer') Object.assign(c, {selected_application_id: args[1].id, selection_evidence: args[2], revision: c.revision + 1});
+      if (method === 'setCaseVehicle') {
+        const p = args[1], v = (state.stock || []).find(row => row.vehicle_id === p.stock) || (state.caseVehicle?.source?.vehicle_id === p.stock ? state.caseVehicle.source : null);
+        if (!p.confirmed_with) throw Error('Record who confirmed this vehicle: Salesman or Edda.');
+        const changed = (state.caseVehicle?.stock?.vehicle_id || null) !== (p.stock || null) || (state.caseVehicle?.outside || null) !== (p.outside || null);
+        state.caseVehicle = {...state.caseVehicle, decided: true, stock: v ? copy(v) : null, outside: p.outside ? p.outside.toUpperCase() : null, outside_plate: p.outside_plate || null,
+          plate: v?.plate || p.outside_plate || null, price: p.price, confirmed_with: p.confirmed_with, note: p.note, can_edit: true,
+          version: (state.caseVehicle?.version || 0) + (changed ? 1 : 0),
+          notice_pending: !!state.caseVehicle?.notice_pending || (changed && (state.caseVehicle?.version || 0) > 0 && state.applications.some(row => row.submitted_at))};
+        Object.assign(c, {revision: c.revision + 1});
+        state.applications.filter(row => row.status === 'ready').forEach(row => Object.assign(row, {status: 'draft', revision: row.revision + 1}));
+      }
+      if (method === 'ackVehicleNotice') {state.caseVehicle.notice_pending = false; Object.assign(c, {revision: c.revision + 1});}
       if (method === 'saveInstitution') throw Error('Institution mutation not part of this browser fixture.');
       return copy(method === 'start' || ['review', 'handoff', 'selectOffer'].includes(method) ? c : a || null);
     } finally {state.finish(method);}
