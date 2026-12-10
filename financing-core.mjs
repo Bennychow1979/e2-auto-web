@@ -23,6 +23,8 @@ const SYSTEM_MISSING = new Set([
 ]);
 export const isSystemMissingItem = item => SYSTEM_MISSING.has(String(item || '').trim()) ||
   /^[a-z_]+: (ready file required|\d+ distinct recent months required)$/.test(String(item || '').trim());
+// Customer updated details/files: a reason to review again, not a missing item.
+export const isChangeNotice = item => /changed\. Repeat the Salesman( and submission)? checks?\.$/.test(String(item || '').trim());
 export const staffMissingItems = list => (list || []).filter(item => !isSystemMissingItem(item));
 export function portalURL(value) {
   try {

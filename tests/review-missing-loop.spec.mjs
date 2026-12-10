@@ -38,3 +38,23 @@ for (const state of ['pending', 'needs_information']) test(`re-review after docu
   const call = (await page.evaluate(() => window.__financeFixture.calls.filter(c => c.method === 'review')))[0];
   expect(call.args[1].missing_items).toEqual([]);
 });
+
+// "Items to follow up" lists only what is really missing now; a change notice
+// alone becomes one line asking for a new review (no stale "source changed" item).
+test('documents complete after customer update: no "source changed" follow-up item', async ({page}) => {
+  await page.addInitScript(initializeFinancingFixture, fixture({role:'sales', handed:false, requiredMissing:[], caseOverrides:{review_state:'pending', reviewed_content_revision:null, missing_items:[SYSTEM]}}));
+  await page.route('**/financing-data.js*', route => route.fulfill({contentType:'text/javascript', body: financingDataMock()}));
+  await page.goto(`/financing-case.html?source=intake&id=${ids.source}`);
+  await expect(page.getByRole('heading', {name: 'Synthetic test applicant', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Items to follow up.'})).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(SYSTEM);
+  await expect(page.locator('main')).toContainText('nothing is missing now');
+});
+test('customer update with documents still missing lists the real missing documents', async ({page}) => {
+  await page.addInitScript(initializeFinancingFixture, fixture({role:'sales', handed:false, requiredMissing:['payslip: 3 distinct recent months required', 'Choose a vehicle'], caseOverrides:{review_state:'pending', reviewed_content_revision:null, missing_items:[SYSTEM]}}));
+  await page.route('**/financing-data.js*', route => route.fulfill({contentType:'text/javascript', body: financingDataMock()}));
+  await page.goto(`/financing-case.html?source=intake&id=${ids.source}`);
+  const items = page.locator('section.financeSection', {has: page.getByRole('heading', {name: 'Items to follow up.'})}).locator('li');
+  await expect(items).toHaveText(['payslip: 3 distinct recent months required']);
+  await expect(page.locator('main')).not.toContainText('nothing is missing now');
+});

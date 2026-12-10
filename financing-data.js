@@ -37,3 +37,8 @@ export const selectOffer = (a, application, customer_instruction) => rpc('e2_sel
 export const saveInstitution = (institution, payload) => rpc('e2_save_finance_institution', {target:institution?.id || null,payload,expected_revision:institution?.revision || null});
 export const download = (source, path) => downloadDocument(db,source,path);
 export const signOut = () => db.auth.signOut({scope:'local'}).then(check);
+// Vehicle decided by the Submission Admin at bank submission.
+export const searchStock = query => db.rpc('e2_finance_vehicle_search', {query}).then(check);
+export const setCaseVehicle = (c, {stock, outside, outside_plate, price, confirmed_with, note}) => db.rpc('e2_finance_set_case_vehicle', {target: c.id, expected_revision: c.revision,
+  stock_vehicle: stock || null, outside: outside || null, outside_plate: outside_plate || null, price: price || null, confirmed_with, note}).then(check);
+export const ackVehicleNotice = (c, note) => db.rpc('e2_finance_ack_vehicle_notice', {target: c.id, expected_revision: c.revision, note}).then(check);

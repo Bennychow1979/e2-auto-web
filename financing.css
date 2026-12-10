@@ -3,3 +3,4 @@
 @media(prefers-reduced-motion:reduce){.financeSection *{scroll-behavior:auto!important;transition:none!important}}
 
 .financeStaffIdentity{font-size:13px;line-height:1.6;overflow-wrap:anywhere;min-width:0;color:var(--muted);margin:-8px 0 18px}
+.financeGeranSearch{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.financeGeranSearch .field{flex:1 1 260px}

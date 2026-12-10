@@ -54,8 +54,8 @@ test('awaiting reply uses only submitted or under-review banks and combines safe
 
 test('queue totals use exact parent counts, not visible-page length or bank-row totals',async()=>{
  const {api,calls}=fixture({finance_cases:ops=>({data:null,count:ops.some(x=>x[0]==='or')?8:ops.some(x=>x[0]==='in')?31:ops.some(x=>x[0]==='is')?26:65})});
- assert.deepEqual(await api.totals(),{all:65,unassigned:26,needs_information:8,awaiting_lender:31,today:65,overdue:65});
- assert.equal(calls.length,6);
+ assert.deepEqual(await api.totals(),{all:65,unassigned:26,new:26,needs_information:8,awaiting_lender:31,today:65,overdue:65});
+ assert.equal(calls.length,7);
  for(const [table,ops] of calls){
   assert.equal(table,'finance_cases');assert.deepEqual(ops[0][2],{head:true,count:'exact'});
   assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','handed_at','is',null])));
@@ -101,4 +101,14 @@ test('dated tasks use server state and sort before pagination, independent of de
   const {api,calls}=fixture();await api.list({task,page:1,progress:'needs_information'});const ops=calls[0][1];assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['eq','task_applications.e2_finance_followup_state',task])));
   assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','task_applications','is',null])));assert.deepEqual(ops.filter(x=>x[0]==='order')[0],['order','e2_finance_followup_next',{ascending:true,nullsFirst:false}]);assert.deepEqual(ops.at(-1),['range',20,39]);
  }
+});
+
+test('new queue: assigned to an Admin and no bank application yet',async()=>{
+ const {api,calls}=fixture({finance_cases:()=>({data:[],count:0})});
+ await api.list({task:'new'});
+ const [,ops]=calls[0];
+ assert.match(JSON.stringify(ops[0]),/new_applications:finance_applications!finance_applications_case_id_fkey\(\)/);
+ assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','office_admin','is',null])));
+ assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['is','new_applications',null])));
+ assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','handed_at','is',null])));
 });
