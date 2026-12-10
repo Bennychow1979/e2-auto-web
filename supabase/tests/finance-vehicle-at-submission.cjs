@@ -1,4 +1,4 @@
-// LOCAL synthetic regression for 20261210120000_finance_vehicle_at_submission.sql:
+// LOCAL synthetic regression for 20261210110316_finance_vehicle_at_submission.sql:
 // handover without a vehicle, vehicle chosen by the Submission Admin at bank
 // submission (stock incl. Reserved/Sold, or not in stock), final gate in
 // submission review/recording, change after submission, permissions.
@@ -19,7 +19,7 @@ const migrations=[
  '202610080001_case_submissions.sql','202610200006_applicant_upload_defaults.sql','20261116152527_aira_public_intake.sql',
  '202612040001_sales_assisted_intake.sql','202612040002_sales_assisted_finance_followup.sql','202612040003_assisted_draft_cleanup.sql',
  '20261207033438_finance_followup_dates.sql','20261207074744_office_admin_assisted_intake.sql',
- '20261207110000_assisted_optional_vehicle.sql','20261210120000_finance_vehicle_at_submission.sql'
+ '20261210110214_assisted_optional_vehicle.sql','20261210110316_finance_vehicle_at_submission.sql'
 ];
 (async()=>{
  const db=new PGlite();const steps=[];let passed=0;
@@ -53,7 +53,7 @@ const migrations=[
    assert(!/gkppiuuwsecojcnvkzjl/.test(sql),'No production target: '+name);
    // LOCAL shims: lifecycle column (202610220001_vehicle_recycle) and the production
    // document broker proposal, both present in production.
-   if(name==='20261210120000_finance_vehicle_at_submission.sql'){await db.exec(`alter table public.vehicles add column if not exists lifecycle_state text not null default 'active'`);await db.exec(fs.readFileSync('supabase/proposals/document-download-boundary.sql','utf8').replace(/\r?\n/g,'\r\n'));}
+   if(name==='20261210110316_finance_vehicle_at_submission.sql'){await db.exec(`alter table public.vehicles add column if not exists lifecycle_state text not null default 'active'`);await db.exec(fs.readFileSync('supabase/proposals/document-download-boundary.sql','utf8').replace(/\r?\n/g,'\r\n'));}
    await db.exec(sql);
   }
   // Production grants EXECUTE on the existing storage policy helpers to authenticated

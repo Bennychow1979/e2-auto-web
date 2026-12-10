@@ -1,4 +1,4 @@
--- Rollback for 20261210120000_finance_vehicle_at_submission.sql. Restores the
+-- Rollback for 20261210110316_finance_vehicle_at_submission.sql. Restores the
 -- previous functions exactly. Dropping the columns removes recorded case
 -- vehicles (history stays in finance_events): export them first if needed.
 begin;

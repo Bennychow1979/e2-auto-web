@@ -9,7 +9,7 @@ Requested by the owner on 2026-12-07.
 - **Unchanged**: the finance completeness check still requires a vehicle, so review and coordinator handover wait for it. Guest/AIRA invitations and `e2_intake_assign_vehicle` stay Available-only. Permissions, expiry, cleanup and document access are unchanged.
 
 ## Release
-1. Apply `supabase/migrations/20261207110000_assisted_optional_vehicle.sql` (replaces `e2_staff_intake_begin`, adds `e2_staff_intake_set_vehicle`).
+1. Apply `supabase/migrations/20261210110214_assisted_optional_vehicle.sql` (replaces `e2_staff_intake_begin`, adds `e2_staff_intake_set_vehicle`).
 2. Publish `staff-assisted-intake.html/.js`, `intake-workspace.html/.js`, `intake-staff-data.js`, `financing-case.html/.js` (`assisted-vehicle-1`).
 Order matters: the database first. Old pages keep working against the new database, but new pages cannot start undecided drafts without it.
 

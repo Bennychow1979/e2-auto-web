@@ -24,7 +24,7 @@ and #124 (system notices no longer prefilled into the Salesman's missing items).
 checks). A "details or documents changed" notice alone shows one line asking for a new review.
 
 ## Files
-- Migrations: `20261207110000_assisted_optional_vehicle.sql` (#123), `20261210120000_finance_vehicle_at_submission.sql`
+- Migrations: `20261210110214_assisted_optional_vehicle.sql` (#123), `20261210110316_finance_vehicle_at_submission.sql`
 - Rollbacks: `supabase/proposals/assisted-optional-vehicle-rollback.sql`, `supabase/proposals/finance-vehicle-at-submission-rollback.sql`
 - UI: `financing-case.js`, `financing-data.js`, `financing-core.mjs`, `financing-overview(.js|-data.mjs)`, `intake-workspace.js`, `staff-assisted-intake.js`
 - Tests: `supabase/tests/finance-vehicle-at-submission.cjs` (41), `supabase/tests/assisted-optional-vehicle.cjs` (36),

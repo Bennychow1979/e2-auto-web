@@ -1,4 +1,4 @@
--- Rollback for 20261207110000_assisted_optional_vehicle.sql.
+-- Rollback for 20261210110214_assisted_optional_vehicle.sql.
 -- Restores the previous e2_staff_intake_begin (Available cars only, vehicle
 -- required) and removes e2_staff_intake_set_vehicle. Records are retained:
 -- drafts already created without a vehicle keep vehicle_id null and stay
