@@ -27,6 +27,7 @@ await db.exec(await readFile(new URL('../migrations/20261121063232_rental_pendin
 await db.exec(await readFile(new URL('../migrations/20261123131607_rental_payment_void_counts.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261204135911_rental_ready_booking.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261209005628_rental_conflict_no_retry.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../migrations/20261210090000_rental_deal_cancelled.sql',import.meta.url),'utf8'));
 await db.query('insert into staff_profiles values($1,$2),($3,$4)',[ids.admin,'  Demo Admin  ',ids.office_admin,'   ']);
 const as=async role=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[ids[role]||'']);await db.exec('set role '+(role==='anon'?'anon':'authenticated'));};
 const q=async(sql,args=[])=> (await db.query(sql,args)).rows;
@@ -222,7 +223,7 @@ await rejectUnchanged(()=>move('READYMOVE','READYMOVED','READYMOVED',1,{booking:
 const bookedMove=(await move('READYMOVE','READYMOVED','READYMOVED',1,{booking}))[0].result;
 assert.deepEqual(bookedMove.record.data.booking,booking);
 for(const [i,patch] of [
- ...['RETURNED','OWNER TAKE BACK','REDEEM','AUCTIONED','LOST'].map(car_status=>({car_status})),
+ ...['RETURNED','OWNER TAKE BACK','REDEEM','AUCTIONED','LOST','CANCELLED'].map(car_status=>({car_status})),
  {handovers:[{type:'OUT',to:'CURRENT RENTER'}]},
  {handovers:[{to:'LEGACY RENTER',note:'Hired'}]}
 ].entries()){
@@ -231,6 +232,23 @@ for(const [i,patch] of [
  await rejectUnchanged(()=>save('contracts',id,{booking},1,true),/active in-stock|rent-out/);
  await rejectUnchanged(()=>move(id,id+'X',id+'X',1,{booking}),/active in-stock|rent-out/);
 }
+// Deal cancelled (car never came in): refused while a reservation or renter remains.
+await save('contracts','DEALCANCEL',{...pendingData,plate:'DEALCANCEL',booking},0);
+await rejectUnchanged(()=>save('contracts','DEALCANCEL',{car_status:'CANCELLED'},1,true),/reservation/);
+await rejectUnchanged(()=>move('DEALCANCEL','DEALCANCELX','DEALCANCELX',1,{car_status:'CANCELLED'}),/may not change/);
+await save('contracts','DEALCANCEL',{booking:null,booking_history:[cancelled]},1,true);
+await save('contracts','DEALCANCEL',{car_status:'CANCELLED'},2,true);
+assert.equal((await row('DEALCANCEL')).data.car_status,'CANCELLED');
+assert.equal((await row('DEALCANCEL')).data.pending_disbursement,true,'Cancelled deal keeps its loan data for the record');
+await save('contracts','DEALCANCEL',{owner_phone:'0123'},3,true);
+await save('contracts','DEALCANCEL',{car_status:'SOLD'},4,true);
+await save('contracts','DEALRENTED',{...readyData,plate:'DEALRENTED',handovers:[{type:'OUT',to:'CURRENT RENTER'}]},0);
+await rejectUnchanged(()=>save('contracts','DEALRENTED',{car_status:'CANCELLED'},1,true),/still with a renter/);
+await save('contracts','DEALRENTED',{handovers:[{type:'OUT',to:'CURRENT RENTER'},{type:'IN',to:'RETURN TO STOCK'}]},1,true);
+await save('contracts','DEALRENTED',{car_status:'CANCELLED'},2,true);
+await save('contracts','DEALOTB',{...readyData,plate:'DEALOTB',handovers:[{type:'OUT',to:'CURRENT RENTER'}]},0);
+await save('contracts','DEALOTB',{car_status:'OWNER TAKE BACK'},1,true);
+console.log('PASS rental deal cancelled: closed, guarded against active reservation / renter; other close reasons unchanged');
 await save('contracts','RETURNREADY',{...readyData,plate:'RETURNREADY',handovers:[{type:'OUT',to:'OLD RENTER'},{to:'RETURN TO STOCK'}],booking},0);
 assert.deepEqual((await row('RETURNREADY')).data.booking,booking);
 // Internal helper is not a callable API or a new privilege escalation path.
@@ -309,5 +327,16 @@ console.log('PASS voided instalments excluded from SQL totals, legacy paid count
  const after=(await q("select md5(string_agg(pg_get_functiondef(p.oid),'' order by p.proname)) m from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('rental_save','rental_move_plate','rental_set_access')"))[0].m;
  assert.equal(after,before,'rollback + reapply is exact');
  console.log('PASS rental revision conflicts return PT409 (HTTP 409, not retried), messages unchanged; rollback exact; migration fail-closed');
+}
+{
+ await db.exec('reset role');
+ const def=async()=>(await q("select pg_get_functiondef('public.rental_validate_booking(jsonb,jsonb)'::regprocedure) d"))[0].d;
+ const withCancel=await def();
+ await assert.rejects(()=>db.exec(readFileSync(new URL('../migrations/20261210090000_rental_deal_cancelled.sql',import.meta.url),'utf8')),/changed; no changes made/);
+ await db.exec(readFileSync(new URL('../proposals/rental-deal-cancelled-rollback.sql',import.meta.url),'utf8'));
+ assert.equal(/deal cancelled|'MOVED','CANCELLED'/i.test(await def()),false,'rollback removes deal-cancelled rules');
+ await db.exec(readFileSync(new URL('../migrations/20261210090000_rental_deal_cancelled.sql',import.meta.url),'utf8'));
+ assert.equal(await def(),withCancel,'rollback + reapply is exact');
+ console.log('PASS rental deal-cancelled migration fail-closed; rollback exact');
 }
 await db.close();

@@ -97,6 +97,30 @@ try{
    await expect(p.locator('#btnBook')).toBeVisible();data=await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data);
    assert.equal(data.booking,null);assert.equal(data.booking_history[0].deposit,300);assert.equal(data.booking_history[0].status,'CANCELLED');
   });
+  await scenario('Deal cancelled closes a car that never came in, only after the reservation is cancelled',width,async p=>{
+   await seed(p,{pending_disbursement:true,booking});
+   await expect(p.locator('#c_reason option[value="CANCELLED"]')).toHaveText(/交易取消.*DEAL CANCELLED/);
+   await p.locator('#c_reason').selectOption('CANCELLED');await p.locator('#btnClose').click();await p.locator('#btnClose').click();
+   await expect(p.locator('#toast')).toContainText('先取消预订');await expect(p.locator('#btnReopen')).toHaveCount(0);
+   assert.equal(await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data.car_status),'SOLD');
+   await p.locator('#btnCancelBooking').click();await p.locator('#btnCancelBooking').click();await expect(p.locator('#btnBook')).toBeVisible();
+   await p.locator('#c_reason').selectOption('CANCELLED');await p.locator('#btnClose').click();await p.locator('#btnClose').click();
+   await expect(p.locator('#btnReopen')).toBeVisible();await expect(p.locator('#panel')).toContainText('已结束 CANCELLED');
+   const data=await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data);
+   assert.equal(data.car_status,'CANCELLED');assert.equal(data.booking_history[0].status,'CANCELLED');assert.equal(data.booking_history[0].deposit,300);
+   for(const filter of ['pending','instock','booked']){
+    await p.evaluate(f=>{const el=document.querySelector('#fStatus');el.value=f;el.dispatchEvent(new Event('input'));},filter);
+    await expect(p.locator('#rows tr[data-id="DEMO1"]')).toHaveCount(0);
+   }
+   await p.evaluate(()=>{const el=document.querySelector('#fStatus');el.value='closed';el.dispatchEvent(new Event('input'));});
+   await expect(p.locator('#rows tr[data-id="DEMO1"]')).toHaveCount(1);
+  });
+  await scenario('Deal cancelled is refused while the car is with a renter',width,async p=>{
+   await seed(p,{pending_disbursement:false,account_no:'12345678',first_payment_date:'2026-12-01',handovers:[{type:'OUT',to:'CURRENT RENTER',date:'2026-12-01',rent:300,deposit:300}]});
+   await p.locator('#c_reason').selectOption('CANCELLED');await p.locator('#btnClose').click();await p.locator('#btnClose').click();
+   await expect(p.locator('#toast')).toContainText('车还在租客那里');
+   assert.equal(await p.evaluate(()=>rentalFixture.snapshot().contracts[0].data.car_status),'SOLD');
+  });
   await scenario('Conversion defaults to deposit and rejects blank/undersized totals',width,async p=>{
    await seed(p,{pending_disbursement:false,booking,target_price:null});
    await expect(p.locator('#h_to')).toHaveValue('BOOKER ONE');await expect(p.locator('#h_rent')).toHaveValue('300');
