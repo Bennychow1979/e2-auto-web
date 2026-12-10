@@ -1,4 +1,4 @@
-import {downloadDocument} from './document-download.mjs?v=assisted-20261206-1';
+import {downloadDocument} from './document-download.mjs?v=geran-1';
 import {db, check} from './e2-data.js?v=assisted-20261206-1';
 export {db};
 const rpc = (name, args) => db.rpc(name, args).then(check).then(value => Array.isArray(value) ? value[0] : value);
@@ -37,3 +37,16 @@ export const selectOffer = (a, application, customer_instruction) => rpc('e2_sel
 export const saveInstitution = (institution, payload) => rpc('e2_save_finance_institution', {target:institution?.id || null,payload,expected_revision:institution?.revision || null});
 export const download = (source, path) => downloadDocument(db,source,path);
 export const signOut = () => db.auth.signOut({scope:'local'}).then(check);
+// Geran (车卡) library: vehicle chosen at bank submission. Files open only via the broker.
+export const geranSearch = (query, filter = 'all') => db.rpc('e2_geran_search', {query, filter}).then(check);
+export async function openGeran(id) {
+  const file = check(await db.rpc('e2_geran_open', {target: id}));
+  return downloadDocument(db, 'geran', file.path);
+}
+export const setCaseVehicle = (c, {geran, stock, price, confirmed_with, note}) => db.rpc('e2_finance_set_case_vehicle', {target: c.id, expected_revision: c.revision,
+  geran: geran || null, stock_vehicle: stock || null, price: price || null, confirmed_with, note}).then(check);
+export const ackVehicleNotice = (c, note) => db.rpc('e2_finance_ack_vehicle_notice', {target: c.id, expected_revision: c.revision, note}).then(check);
+export const stockLabel = s => ({in_stock: '在库 In stock', reserved: '已订 Reserved', sold: '已售 (Sold)', not_in_stock: '不在库存 Not in stock'}[s?.status] || '—');
+export const geranState = g => !g ? '未附车卡 No geran' : g.verify_state === 'rejected' ? '已退回 Rejected' : g.usable || g.verify_state === 'verified' ? '已核对 Verified'
+  : g.read_state === 'unclear' ? '不清楚，需要清楚版本 Unclear' : g.read_state === 'pending' || g.read_state === 'reading' ? '等待 AI 读取 Waiting for AI read' : '待核对 Needs checking';
+export const describeGeran = g => {const d = g?.summary || {}; return [d.brand, d.model, d.variant, d.engine_cc, d.manufacture_year].filter(Boolean).join(' ');};

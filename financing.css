@@ -3,3 +3,7 @@
 @media(prefers-reduced-motion:reduce){.financeSection *{scroll-behavior:auto!important;transition:none!important}}
 
 .financeStaffIdentity{font-size:13px;line-height:1.6;overflow-wrap:anywhere;min-width:0;color:var(--muted);margin:-8px 0 18px}
+.financeGeranSearch{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.financeGeranSearch .field{flex:1 1 260px}
+.geranList{list-style:none;padding:0;margin:0}.geranList li{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line)}.geranList li div{min-width:0;flex:1 1 320px}.geranList strong{display:block;overflow-wrap:anywhere}.geranList small{display:block;color:var(--muted);margin-top:4px;line-height:1.5}.geranIssue{color:#962c2c}.geranBadge{display:inline-block;font-size:12px;padding:3px 9px;border-radius:999px;background:#ece7d8;color:#534722;margin-right:6px}.geranBadge.ok{background:#e1efe3;color:#25633a}.geranBadge.warn{background:#f6e3e1;color:#962c2c}
+.geranCompare{width:100%;border-collapse:collapse;font-size:14px}.geranCompare th,.geranCompare td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}.geranCompare input{width:100%;min-height:40px}
+.geranStats{display:flex;gap:28px;flex-wrap:wrap;font-size:14px}.geranStats strong{display:block;font-size:22px}

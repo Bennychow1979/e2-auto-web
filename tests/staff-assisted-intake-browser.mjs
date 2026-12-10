@@ -6,7 +6,8 @@ import {resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
 import {sections} from '../intake-fields.js';
 
-const root=resolve('.'),car={id:'00000000-0000-4000-8000-000000000001',plate:'TEST001',year:2020,brand:'Synthetic',model:'Hatch',variant:'E',price:50000};
+const root=resolve('.'),car={id:'00000000-0000-4000-8000-000000000001',plate:'TEST001',year:2020,brand:'Synthetic',model:'Hatch',variant:'E',price:50000,stock_status:'Available'};
+const soldCar={id:'00000000-0000-4000-8000-000000000002',plate:'SOLD001',year:2019,brand:'Synthetic',model:'Sedan',variant:'S',price:42000,stock_status:'Sold'};
 const valid={guarantor:'Not requested'};
 for(const [name,,,type,required] of sections(valid).flat())if(required)valid[name]=Array.isArray(type)?type[0]:type==='tel'?'60123456789':type==='year'?'2020':type==='number'?'2':'Fictional customer';
 valid.guarantor='Not requested';valid.deposit='5000';
@@ -21,6 +22,7 @@ const server=createServer(async(req,res)=>{
   export const check=v=>{if(v.error)throw Error(v.error);return v.data};
   export const who=()=>call('who').then(check);
   export const cars=()=>call('cars').then(check);
+  export const assistedCars=()=>call('cars').then(check);
   export const download=async()=>new Blob();
   export const db={rpc:call,auth:{onAuthStateChange(){}},storage:{from(){return {
   upload:(p,f,o)=>call('upload',{p,size:f.size,mime:o.contentType,upsert:o.upsert}),remove:p=>call('remove-storage',{p})
@@ -43,12 +45,14 @@ const server=createServer(async(req,res)=>{
   const payload=JSON.parse(Buffer.concat(chunks));const method=path.split('/').pop();events.push({method,payload});
   let d=cases[payload.target];
   if(method==='who')return reply(res,{data:{id:'fictional-staff',role}});
-  if(method==='cars')return reply(res,{data:[car]});
+  if(method==='cars')return reply(res,{data:[car,soldCar]});
   if(method==='e2_staff_intake_drafts')return reply(res,{data:Object.values(cases).filter(x=>!x.submitted_at).map(x=>({...x,vehicle_summary:x.vehicle,customer_name:x.details.name}))});
   if(method==='e2_staff_intake_begin'){
-   cases[payload.request_id]??={id:payload.request_id,vehicle:car,kind:payload.kind,details:{},revision:1,files:[]};
+   const chosen=[car,soldCar].find(c=>c.id===payload.vehicle);
+   cases[payload.request_id]??={id:payload.request_id,vehicle:chosen?{...chosen,name:chosen.brand+' '+chosen.model}:{id:null,name:'Not decided yet',price:null},kind:payload.kind,details:{},revision:1,files:[]};
    return reply(res,{data:payload.request_id});
   }
+  if(method==='e2_staff_intake_set_vehicle'){const c=cases[payload.target],v=[car,soldCar].find(x=>x.id===payload.vehicle);if(!c||!v||payload.expected_revision!==c.revision)return reply(res,{error:'Record changed. Reload before saving.'});c.vehicle={...v,name:v.brand+' '+v.model};c.revision++;return reply(res,{data:{revision:c.revision,vehicle:c.vehicle}});}
   if(method==='upload'||method==='remove-storage')return reply(res,{data:true});
   if(method==='e2_staff_intake_supplement_open')return reply(res,{data:supplement});
   const a=payload.payload;
@@ -119,5 +123,31 @@ try{
   await expect(page.getByText('Staff-assisted intake is not enabled.')).toBeVisible();
   await context.close();
  }
- console.log('PASS 390px mobile and desktop for Sales and Office Admin: consent, save/resume, private upload, one receipt, dual-lender overview, same-case supplement, role and rollout gates');
+ // Vehicle not decided yet, then a sold car chosen later in the same draft.
+ for(const width of [390,1280]){
+  cases={};events=[];role='office_admin';enabled=true;supplement=false;
+  const context=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'}),page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await page.goto(origin+'/staff-assisted-intake.html');
+  const vehicle=page.getByLabel('Vehicle');
+  await expect(vehicle).toHaveValue('');
+  await expect(vehicle.locator('option').first()).toHaveText('Not decided yet / 尚未决定');
+  await expect(vehicle.locator('optgroup[label="Sold"] option')).toHaveText(/SOLD001/);
+  await page.getByLabel('Applicant type').selectOption('worker');await page.locator('[name=permission]').check();
+  await page.getByRole('button',{name:'Create private draft'}).click();
+  await expect(page.locator('#assistedVehicleLabel')).toHaveText('Not decided yet');
+  assert.equal(events.find(e=>e.method==='e2_staff_intake_begin').payload.vehicle,null);
+  await page.getByLabel('Full name').first().fill('Fictional undecided');
+  await page.locator('#assistedVehicle select').selectOption(soldCar.id);
+  await page.getByRole('button',{name:'Save vehicle'}).click();
+  await expect(page.locator('#assistedVehicleLabel')).toContainText('SOLD001');
+  await expect(page.locator('#field_name')).toHaveValue('Fictional undecided');
+  await page.getByRole('button',{name:'Save draft'}).click();await expect(page.getByRole('status')).toContainText('Draft saved');
+  const saved=events.filter(e=>e.payload.operation==='save').at(-1);assert.equal(saved.payload.payload.revision,2);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(width===390&&process.env.E2_TEST_VEHICLE_SCREENSHOT)await page.screenshot({path:process.env.E2_TEST_VEHICLE_SCREENSHOT,fullPage:false});
+  assert.deepEqual(errors,[]);await context.close();
+ }
+ console.log('PASS 390px mobile and desktop for Sales and Office Admin: consent, save/resume, private upload, one receipt, dual-lender overview, same-case supplement, role and rollout gates; vehicle not decided then sold car chosen later');
 }finally{await browser?.close();await new Promise(r=>server.close(r))}

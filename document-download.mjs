@@ -4,7 +4,7 @@ const types = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 // broker response as bytes instead; never fall back to a Storage or signed URL.
 export async function downloadDocument(db, source, path) {
   const parts = typeof path === 'string' ? path.split('/') : [];
-  if (!['intake','loan'].includes(source) || parts.length !== 2 || !parts.every(p => id.test(p))) throw Error('Document unavailable.');
+  if (!['intake','loan','geran'].includes(source) || parts.length !== 2 || !parts.every(p => id.test(p))) throw Error('Document unavailable.');
   const config = globalThis.E2_CONFIG;
   if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config?.supabaseUrl || '') ||
       !/^sb_publishable_[A-Za-z0-9_-]+$/.test(config?.publishableKey || '')) throw Error('Document unavailable.');

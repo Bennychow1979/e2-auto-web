@@ -1,7 +1,7 @@
 import {financingEnabled} from './financing-feature.mjs';
 // Do not initialize staff Auth or query new schema before rollout activation.
 const enabled=financingEnabled();
-const api=enabled?await import('./financing-data.js?v=followup-1'):null;
+const api=enabled?await import('./financing-data.js?v=geran-1'):null;
 import {esc, rm} from './loan-ui.js';
 import {checklist, categoryProgress} from './document-fields.js';
 import {createDocumentPreview} from './document-preview.js?v=pdf-preview-1';
@@ -31,7 +31,7 @@ function confirmDiscard(except = null) {
     : 'You have unsaved changes. Discard them and continue?\n内容尚未保存。确定丢弃修改并继续？');
 }
 const emailChecks = new WeakMap();
-const preview = createDocumentPreview({dialog:$('financeFilePreview'),title:$('financeFileTitle'),content:$('financeFileBody'),closeButton:$('financeFileClose'),download:path => api.download(sourceKind, path)});
+const preview = createDocumentPreview({dialog:$('financeFilePreview'),title:$('financeFileTitle'),content:$('financeFileBody'),closeButton:$('financeFileClose'),download:path => String(path).startsWith('geran:') ? api.openGeran(String(path).slice(6)) : api.download(sourceKind, path)});
 const date = value => value ? new Date(value).toLocaleString('en-MY', {dateStyle:'medium',timeStyle:'short'}) : 'Not recorded';
 const field = (name, title, type = 'text', value = '', extra = '') => `<label class="field"><span>${esc(title)}</span><input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const textArea = (name, title, value = '', extra = '') => `<label class="field"><span>${esc(title)}</span><textarea name="${name}" rows="3" ${extra.includes('maxlength=') ? '' : 'maxlength="1000"'} ${extra}>${esc(value)}</textarea></label>`;
@@ -106,6 +106,7 @@ function render(message = '') {
     <section class="financeOwners"><p><strong>Salesman</strong><span>${esc(person(c.salesperson))}</span></p><p><strong>Case coordinator</strong><span>${esc(person(c.coordinator))}</span></p><p><strong>Submission Admin</strong><span>${esc(person(c.office_admin))}</span></p><p><strong>${esc(label(c.review_state))}</strong><span>${c.handed_at ? 'Handed over ' + esc(date(c.handed_at)) : 'Salesman review before handover'}</span></p></section>
     ${selected ? `<p class="financeNotice">Customer-selected offer: ${esc(selected.institution_name || institutions.find(i => i.id === selected.institution_id)?.name || 'Institution')} · ${rm(selected.offer_amount)} · ${esc(selected.offer_rate)}% · ${esc(selected.offer_tenure_months)} months. Instruction recorded: ${esc(c.selection_evidence)}</p>` : ''}
     ${canSupplement ? `<p><a class="secondary" href="staff-assisted-intake.html?add=${encodeURIComponent(source.id)}">Upload requested files for this customer →</a></p>` : ''}
+    ${assisted && sales && !source.vehicle_id && !c.handed_at ? `<p class="financeNotice">Vehicle not decided yet — that is fine. The Submission Admin confirms the car and attaches its geran at bank submission. / 尚未定车没关系，送银行时由 Submission Admin 跟你或 Edda 确认并附车卡。 <a class="secondary" href="intake-workspace.html?received=${encodeURIComponent(source.id)}">Note the customer’s car →</a></p>` : ''}
     ${c.missing_items?.length ? `<section class="financeSection"><h2>Items to follow up.</h2><ul>${c.missing_items.map(item => `<li>${esc(item)}</li>`).join('')}</ul><p>This is an internal request record. Contact the customer through your approved channel; no message has been sent automatically.  ${assisted?'Use the same staff application for requested files.':sourceKind === 'intake' ? 'Salesman follow-up is required: this guest invitation cannot reopen the submitted case or upload extra files. A separate secure supplemental-upload process is not part of this version.' : 'The registered customer can use their existing application and document pages when information is requested.'}</p></section>` : ''}
     ${sales ? `<section class="financeSection"><h2>1. Salesman completeness review.</h2><p>Review the customer details in the original application and every required document below. Record missing items before handover. Upload counts do not verify authenticity or legibility.</p><form data-action="review">
       ${textArea('missing','Missing items, one per line', (c.missing_items || []).join('\n'), 'maxlength="6000"')}
@@ -116,6 +117,7 @@ function render(message = '') {
     ${sales && ready && !c.handed_at ? `<section class="financeSection"><h2>2. Hand over to case coordinator.</h2><form data-action="handoff"><label class="field"><span>Receiving coordinator</span><select name="office" required><option value="">Choose the receiving coordinator</option>${options(coordinators,c.coordinator,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Handover note','','required')}${check('access','I confirm the case is complete. This coordinator will receive its details and documents, then assign the Submission Admin.')}<button class="primary">Hand over complete case →</button><p class="financeHint">${coordinators.length ? 'The coordinator receives the case and controls Admin assignment.' : 'No receiving coordinator is configured. Super Admin must verify the staff identity and enable the dispatcher capability before handover.'}</p></form></section>` : ''}
     ${canAssign ? `<section class="financeSection" id="assignment"><h2>Assign the Submission Admin.</h2><p>Your coordinator capability covers all submitted loan cases. You can assign or reassign this Admin after Salesman handover. Submission actions belong to the assigned Admin.</p><form data-action="assign-admin" data-current-admin="${esc(c.office_admin || '')}"><label class="field"><span>Responsible Submission Admin</span><select name="office" required><option value="">Choose the Admin</option>${options(officeChoices,c.office_admin,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Assignment / reassignment reason','','required')}${check('access','Give this Admin access to the case and its documents. The previous Admin loses assigned-case access unless separately authorized as a global loan coordinator or Super Admin.')}<p class="financeHint" data-assignment-hint role="status"></p><button class="primary" disabled>Save Admin assignment</button></form></section>` : ''}
     ${c.handed_at && !c.office_admin ? `<p class="financeNotice">Awaiting ${esc(person(c.coordinator))} to assign the Submission Admin.</p>` : ''}
+    ${c.handed_at ? vehicleHTML(w.case_vehicle, c) : ''}
     <section class="financeSection"><h2>Bank & credit applications.</h2><p>Each institution has its own submission, reference, follow-up and offer. Approval is not disbursement or delivery.</p>
       ${applications.length?`<ul aria-label="Lender follow-up overview">${applications.map(a=>`<li><strong>${esc(a.institution_name||institutions.find(i=>i.id===a.institution_id)?.name||'Institution')}</strong> · ${esc(label(a.status))} · ${esc(person(a.assignee||c.office_admin))}${a.missing_documents?.length?` · Needs: ${esc(a.missing_documents.join('; '))}`:(a.status==='under_review'?' · Awaiting lender response':'')}</li>`).join('')}</ul>`:''}${!ready && c.handed_at ? '<p class="financeNotice">Customer details or files need Salesman review before further submissions.</p>' : ''}
       ${applications.map(a => applicationHTML(a,{c,files,institutions,staff,person,canProcess,office,history:w.history || []})).join('') || '<p>No lender applications recorded yet.</p>'}
@@ -130,6 +132,32 @@ function render(message = '') {
   if(location.hash==='#assignment')$('assignment')?.scrollIntoView({block:'start'});
   $('financeRefresh').onclick=()=>{if(!busy && confirmDiscard())void refresh('Case refreshed. Review any changes before continuing.');};
   if ($('startFinance')) $('startFinance').onclick = () => change(()=>api.start(sourceKind,sourceId),'Case tracking started. Review completeness before handover.');
+}
+// Vehicle + geran chosen at bank submission (车辆与车卡). Salesman sees status only.
+let geranResults = [];
+function geranOption(g, selected) {
+  const stock = g.stock?.vehicle_id || '';
+  return `<option value="${esc(g.id)}" data-stock="${esc(stock)}" data-plate="${esc(g.plate || '')}" ${selected ? 'selected' : ''}>${esc([g.plate || 'No plate', api.describeGeran(g), api.stockLabel(g.stock), g.test_loan ? 'TS' : '', api.geranState(g)].filter(Boolean).join(' · '))}</option>`;
+}
+function vehicleHTML(cv, c) {
+  if (!cv) return '';
+  const g = cv.geran, status = [cv.plate || 'Vehicle not decided / 未定车', cv.stock ? api.stockLabel(cv.stock) : '', cv.test_loan ? 'Test loan (TS)' : '',
+    cv.geran_attached ? (cv.geran_verified ? '已附车卡 · 已核对 Geran attached · verified' : '已附车卡 · 待核对 Geran attached · needs checking') : '未附车卡 No geran yet'].filter(Boolean);
+  const options = [g, ...geranResults.filter(r => r.id !== g?.id)].filter(Boolean);
+  return `<section class="financeSection" id="caseVehicle"><h2>Vehicle & geran for bank submission · 车辆与车卡</h2>
+    <p><strong>${esc(status.join(' · '))}</strong>${cv.price ? ' · RM' + esc(Number(cv.price).toLocaleString('en-MY')) : ''}${cv.confirmed_with ? ' · Confirmed with ' + esc(cv.confirmed_with === 'edda' ? 'Edda' : 'Salesman') : ''}</p>
+    ${cv.notice_pending ? `<p class="financeNotice"><strong>车辆已更换，需通知银行 Vehicle changed after bank submission — tell the bank.</strong></p>${cv.can_edit ? `<form data-action="vehicle-notice">${textArea('note','How and when was the bank told? / 如何通知银行','','required minlength="10" maxlength="500"')}<button class="secondary">Bank has been told</button></form>` : ''}` : ''}
+    ${cv.unmatched ? `<p class="financeNotice">未配对 Not matched: the Salesman’s car ${esc(cv.source_plate)} differs from ${esc(cv.plate)}. Confirm which car is going to the bank.</p>` : ''}
+    ${g ? `<p>${esc(api.describeGeran(g))}${g.drive_deleted ? ' · Drive 已删 (kept here)' : ''}</p>${g.issues?.length ? `<ul>${g.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}<p><button type="button" class="textButton" data-geran-open="${esc(g.id)}" data-geran-name="${esc(g.filename || g.plate + '.pdf')}" data-geran-mime="${esc(g.mime_type)}">Open geran</button> · <a href="geran-library.html?id=${encodeURIComponent(g.id)}" target="_blank" rel="noopener">Check / verify in the geran library ↗</a></p>` : ''}
+    ${cv.can_edit ? `<form data-action="case-vehicle"><div class="financeGeranSearch"><label class="field"><span>Find the geran (plate, or model and year)</span><input name="q" type="search" maxlength="80" autocomplete="off" placeholder="e.g. VGN2008 or CITY 2020"></label><button type="button" class="secondary" data-geran-search>Search library</button></div>
+      <label class="field"><span>Geran for this bank submission</span><select name="geran" required><option value="">${options.length ? 'Choose the geran' : 'Search the library first'}</option>${options.map(o => geranOption(o, o.id === g?.id)).join('')}</select></label>
+      ${check('stock','Link to the stock car with the same plate (在库 / 已订 / 已售)',false,!!cv.case_vehicle_id)}
+      ${field('price','Vehicle price for this application (RM, optional)','number',cv.price ?? '','min="1" max="10000000" step="0.01"')}
+      <fieldset class="field"><legend>Who confirmed this vehicle? / 跟谁确认</legend><label class="checkRow"><input type="radio" name="confirmed_with" value="salesman" required ${cv.confirmed_with === 'salesman' ? 'checked' : ''}><span>Salesman</span></label><label class="checkRow"><input type="radio" name="confirmed_with" value="edda" ${cv.confirmed_with === 'edda' ? 'checked' : ''}><span>Edda</span></label></fieldset>
+      ${textArea('note','Note (e.g. test loan for customer capacity)',cv.note || '','maxlength="500"')}
+      <p class="financeHint">Not in the library? <a href="geran-library.html#upload" target="_blank" rel="noopener">Upload the geran ↗</a> (tick TS for a test loan). The geran must be verified before submission review. Changing the vehicle sends prepared applications back to review.</p>
+      <button class="primary">Save vehicle & geran</button></form>`
+    : `<p class="financeHint">${cv.geran_attached ? 'The Submission Admin has attached the geran.' : 'The Submission Admin confirms the car with you or Edda and attaches the geran at bank submission.'}</p>`}</section>`;
 }
 function applicationForm(a, {c, files, institutions, staff}) {
   const choices = institutions.filter(i => i.active || i.id === a?.institution_id);
@@ -243,6 +271,22 @@ main.addEventListener('click', async event => {
     finally {if(!navigated)popup.close();if(user)lock(false);}
     return;
   }
+  const geranOpen=event.target.closest('[data-geran-open]');
+  if(geranOpen && !busy && snapshot && user){const run=epoch;void preview.open({id:geranOpen.dataset.geranOpen,path:'geran:'+geranOpen.dataset.geranOpen,filename:geranOpen.dataset.geranName,mime_type:geranOpen.dataset.geranMime},()=>run===epoch&&!!user);return;}
+  const geranSearch=event.target.closest('[data-geran-search]');
+  if(geranSearch && !busy && snapshot && user){
+    const form=geranSearch.closest('form'),query=String(form.elements.q.value||'').trim(),run=epoch;
+    geranSearch.disabled=true;
+    try{
+      const rows=await api.geranSearch(query,'all');if(run!==epoch||!user)return;
+      geranResults=rows;const select=form.elements.geran,current=select.value;
+      const keep=[...select.options].filter(o=>o.value&&o.value===current);
+      select.innerHTML=`<option value="">${rows.length?'Choose the geran':'No geran found — upload it in the library'}</option>`+keep.map(o=>o.outerHTML).join('')+rows.filter(r=>r.id!==current).map(r=>geranOption(r,false)).join('');
+      select.value=current;
+    }catch(e){if(run===epoch&&user)error(e.message);}
+    finally{geranSearch.disabled=false;}
+    return;
+  }
   const button=event.target.closest('[data-file]');
   if (!button || busy || !snapshot || !user) return;
   const file=snapshot.files.find(file=>file.id===button.dataset.file), run=epoch;
@@ -284,6 +328,13 @@ main.addEventListener('submit', event => {
   try {
     switch(form.dataset.action) {
       case 'review': return void save(()=>api.review(c,{details_checked:values.has('details'),documents_checked:values.has('documents'),missing_items:items(get('missing')),review_note:get('note')}));
+      case 'case-vehicle': {
+        const option=form.elements.geran.selectedOptions[0];
+        if(values.has('stock')&&!option?.dataset.stock) throw Error('No stock car has this plate. Untick “Link to the stock car”.');
+        const price=get('price')?Number(get('price')):null;
+        return void save(()=>api.setCaseVehicle(c,{geran:get('geran'),stock:values.has('stock')?option.dataset.stock:null,price,confirmed_with:get('confirmed_with'),note:get('note')}),'Vehicle and geran saved. Review prepared bank applications again before submitting.');
+      }
+      case 'vehicle-notice': return void save(()=>api.ackVehicleNotice(c,get('note')),'Recorded that the bank was told about the vehicle change.');
       case 'handoff': return void save(()=>api.handoff(c,get('office'),get('note')),'Complete case handed over to the receiving coordinator.');
       case 'assign-admin': if(!get('office') || get('office')===c.office_admin){updateAssignmentChoice(form);return} return void save(()=>api.assignAdmin(c,get('office'),get('note')),'Submission Admin assignment saved.');
       case 'save-application': {

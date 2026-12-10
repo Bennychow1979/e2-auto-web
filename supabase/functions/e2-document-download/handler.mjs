@@ -1,6 +1,8 @@
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const types = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const maximum = 10485760;
+// Geran (车卡) library files: resolver allows Super Admin / Submission Admin only.
+const buckets = Object.freeze({intake: 'intake-documents', loan: 'loan-documents', geran: 'vehicle-gerans'});
 const safeHeaders = {
   'Cache-Control': 'private, no-store, max-age=0',
   'CDN-Cache-Control': 'no-store', 'Surrogate-Control': 'no-store',
@@ -43,11 +45,11 @@ export function createHandler({authenticate, resolve, read, origins = new Set()}
       let body;
       try {body = JSON.parse(await new Blob(parts).text());} catch {return reply(400, 'Invalid request');}
       if (!body || Object.keys(body).sort().join() !== 'file_id,source' ||
-          !['intake', 'loan'].includes(body.source) || !uuid.test(body.file_id)) return reply(400, 'Invalid request');
+          !Object.hasOwn(buckets, body.source) || !uuid.test(body.file_id)) return reply(400, 'Invalid request');
       const manifest = await resolve(authorization, body);
       if (!manifest) return reply(403, 'Document unavailable');
       const valid = m => m && m.id === body.file_id && uuid.test(m.parent_id) &&
-        m.bucket === (body.source === 'intake' ? 'intake-documents' : 'loan-documents') &&
+        m.bucket === buckets[body.source] &&
         m.path === `${m.parent_id}/${body.file_id}` && types.has(m.mime_type) &&
         Number.isSafeInteger(m.byte_size) && m.byte_size > 0 && m.byte_size <= maximum;
       if (!valid(manifest)) return reply(503, 'Document unavailable');
