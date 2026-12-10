@@ -27,7 +27,7 @@ await db.exec(await readFile(new URL('../migrations/20261121063232_rental_pendin
 await db.exec(await readFile(new URL('../migrations/20261123131607_rental_payment_void_counts.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261204135911_rental_ready_booking.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../migrations/20261209005628_rental_conflict_no_retry.sql',import.meta.url),'utf8'));
-await db.exec(await readFile(new URL('../migrations/20261210090000_rental_deal_cancelled.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../migrations/20261210081006_rental_deal_cancelled.sql',import.meta.url),'utf8'));
 await db.query('insert into staff_profiles values($1,$2),($3,$4)',[ids.admin,'  Demo Admin  ',ids.office_admin,'   ']);
 const as=async role=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[ids[role]||'']);await db.exec('set role '+(role==='anon'?'anon':'authenticated'));};
 const q=async(sql,args=[])=> (await db.query(sql,args)).rows;
@@ -332,10 +332,10 @@ console.log('PASS voided instalments excluded from SQL totals, legacy paid count
  await db.exec('reset role');
  const def=async()=>(await q("select pg_get_functiondef('public.rental_validate_booking(jsonb,jsonb)'::regprocedure) d"))[0].d;
  const withCancel=await def();
- await assert.rejects(()=>db.exec(readFileSync(new URL('../migrations/20261210090000_rental_deal_cancelled.sql',import.meta.url),'utf8')),/changed; no changes made/);
+ await assert.rejects(()=>db.exec(readFileSync(new URL('../migrations/20261210081006_rental_deal_cancelled.sql',import.meta.url),'utf8')),/changed; no changes made/);
  await db.exec(readFileSync(new URL('../proposals/rental-deal-cancelled-rollback.sql',import.meta.url),'utf8'));
  assert.equal(/deal cancelled|'MOVED','CANCELLED'/i.test(await def()),false,'rollback removes deal-cancelled rules');
- await db.exec(readFileSync(new URL('../migrations/20261210090000_rental_deal_cancelled.sql',import.meta.url),'utf8'));
+ await db.exec(readFileSync(new URL('../migrations/20261210081006_rental_deal_cancelled.sql',import.meta.url),'utf8'));
  assert.equal(await def(),withCancel,'rollback + reapply is exact');
  console.log('PASS rental deal-cancelled migration fail-closed; rollback exact');
 }

@@ -319,6 +319,6 @@ active (cancel it and refund the deposit first) or while the car is with a rente
 (record the return first); the frontend checks first and the database enforces it.
 Other close reasons behave as before. Reopen still restores the record.
 
-Apply `20261210090000_rental_deal_cancelled.sql` before deploying `rental.js`.
+Apply `20261210081006_rental_deal_cancelled.sql` before deploying `rental.js`.
 It only patches the internal `rental_validate_booking` helper and stops without
 changes if that function differs. Rollback: `supabase/proposals/rental-deal-cancelled-rollback.sql`.

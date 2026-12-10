@@ -1,4 +1,4 @@
--- Rollback for 20261210090000_rental_deal_cancelled.sql (restores the validator
+-- Rollback for 20261210081006_rental_deal_cancelled.sql (restores the validator
 -- exactly). Records already closed as CANCELLED keep that value; the old
 -- frontend would show them as open again, so reopen or re-close them first.
 do $$ declare f regprocedure:='public.rental_validate_booking(jsonb,jsonb)'::regprocedure; def text; s int; e int;
