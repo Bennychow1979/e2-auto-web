@@ -127,8 +127,9 @@ try{
   await page.getByRole('button',{name:'Upload to this draft'}).click();
   await expect(page.locator('#assistedFiles')).toContainText('Synthetic-Supplement.pdf');
   assert.equal(events.filter(e=>e.method==='e2_staff_intake_begin').length,1);assert.deepEqual(errors,[]);
-  role='office_admin';await page.goto(url);
-  await expect(page.getByText('Active sales staff access required.')).toBeVisible();
+  // Office Admin may originate since #382; a non-application staff role stays gated.
+  role='account';await page.goto(url);
+  await expect(page.getByText('Active application staff access required.')).toBeVisible();
   enabled=false;await page.goto(url);
   await expect(page.getByText('Staff-assisted intake is not enabled.')).toBeVisible();
   await context.close();
