@@ -32,7 +32,11 @@ test('income defaults and explicit institution overrides',()=>{
  assert.equal(checklist('self_employed').some(i=>i.key==='ssm'),true);
  const req={status:'selected',items:[{key:'bank_statement',months:6}]};
  assert.deepEqual(requirementItems('worker',req).map(i=>i.key),['bank_statement']);
- assert.equal(requirementItems('worker',{...req,status:'review_required'}).length,6);
+ assert.equal(requirementItems('worker',{...req,status:'review_required'}).length,8);
+});
+test('utility bill is an optional upload for every applicant type',()=>{
+ for(const type of ['worker','commission','self_employed']){const bill=checklist(type).find(i=>i.key==='utility_bill');assert.equal(bill.optional,true);assert.equal(documentCoverage(bill,[]).complete,true);}
+ assert.equal(requirementSummary(checklist('commission'),[],null).includes('Utility bill'),false);
 });
 test('commission bank history includes current month while payslips use six completed months',()=>{
  const now=new Date(2026,9,21),items=checklist('commission');

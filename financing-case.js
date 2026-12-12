@@ -1,7 +1,7 @@
 import {financingEnabled} from './financing-feature.mjs';
 // Do not initialize staff Auth or query new schema before rollout activation.
 const enabled=financingEnabled();
-const api=enabled?await import('./financing-data.js?v=finance-basic-1'):null;
+const api=enabled?await import('./financing-data.js?v=supplement-1'):null;
 import {esc, rm} from './loan-ui.js';
 import {checklist, categoryProgress} from './document-fields.js';
 import {createDocumentPreview} from './document-preview.js?v=pdf-preview-1';
@@ -97,7 +97,8 @@ function render(message = '') {
   // "Items to follow up": real missing items only. Change notices (customer
   // updated details/files) are not missing items; live system checks are.
   const changeNotice = c && c.review_state !== 'complete' && (c.missing_items || []).some(isChangeNotice);
-  const followItems = c ? [...new Set([...(c.missing_items || []).filter(item => !isChangeNotice(item) && item !== 'Choose a vehicle'), ...(c.review_state === 'complete' ? [] : (w?.required_missing || []).filter(item => item !== 'Choose a vehicle'))])] : [];
+  const toFollow = c?.epf_status === 'later' && !files.some(f => f.category === 'epf') ? ['EPF statement — to follow / 稍后补'] : [];
+  const followItems = c ? [...toFollow, ...new Set([...(c.missing_items || []).filter(item => !isChangeNotice(item) && item !== 'Choose a vehicle'), ...(c.review_state === 'complete' ? [] : (w?.required_missing || []).filter(item => item !== 'Choose a vehicle'))])] : [];
   const canProcess = office && c.handed_at && ready;
   const selected = applications.find(a => a.id === c?.selected_application_id);
   const legacyHandover = !c && sourceKind==='intake' && !!source.handed_at;
@@ -123,6 +124,9 @@ function render(message = '') {
     ${sales && ready && !c.handed_at ? `<section class="financeSection"><h2>2. Hand over to case coordinator.</h2><form data-action="handoff"><label class="field"><span>Receiving coordinator</span><select name="office" required><option value="">Choose the receiving coordinator</option>${options(coordinators,c.coordinator,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Handover note','','required')}${check('access','I confirm the case is complete. This coordinator will receive its details and documents, then assign the Submission Admin.')}<button class="primary">Hand over complete case →</button><p class="financeHint">${coordinators.length ? 'The coordinator receives the case and controls Admin assignment.' : 'No receiving coordinator is configured. Super Admin must verify the staff identity and enable the dispatcher capability before handover.'}</p></form></section>` : ''}
     ${canAssign ? `<section class="financeSection" id="assignment"><h2>Assign the Submission Admin.</h2><p>Your coordinator capability covers all submitted loan cases. You can assign or reassign this Admin after Salesman handover. Submission actions belong to the assigned Admin.</p><form data-action="assign-admin" data-current-admin="${esc(c.office_admin || '')}"><label class="field"><span>Responsible Submission Admin</span><select name="office" required><option value="">Choose the Admin</option>${options(officeChoices,c.office_admin,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Assignment / reassignment reason','','required')}${check('access','Give this Admin access to the case and its documents. The previous Admin loses assigned-case access unless separately authorized as a global loan coordinator or Super Admin.')}<p class="financeHint" data-assignment-hint role="status"></p><button class="primary" disabled>Save Admin assignment</button></form></section>` : ''}
     ${c.handed_at && !c.office_admin ? `<p class="financeNotice">Awaiting ${esc(person(c.coordinator))} to assign the Submission Admin.</p>` : ''}
+    ${notesHTML(c, w?.history || [], (sales || office), person)}
+    ${supplementRequestHTML(c, sales, office, person)}
+    ${office && c.handed_at && !c.selected_application_id ? `<section class="financeSection" id="returnToSales"><h2>Return to Salesman for more information · 退回给 Salesman 补料</h2><form data-action="return-to-sales">${textArea('items','What must the Salesman add? One item per line / 要补什么（一行一项）',(c.supplement_request || []).join('\n'),'required maxlength="4000"')}${textArea('return_note','Note to the Salesman (optional)','','maxlength="1000"')}<p class="financeHint">The Salesman can then add files to this application and saves the completeness review again. Bank applications already submitted are not changed; prepared ones go back to review. / Salesman 补件后要再保存一次审核；已送出的银行申请不受影响，已准备未送的要重审。</p><button class="secondary">Return to Salesman</button></form></section>` : ''}
     ${c.handed_at ? vehicleHTML(w?.case_vehicle) : ''}
     <section class="financeSection"><h2>Bank & credit applications.</h2><p>Each institution has its own submission, reference, follow-up and offer. Approval is not disbursement or delivery.</p>
       ${applications.length?`<ul aria-label="Lender follow-up overview">${applications.map(a=>`<li><strong>${esc(a.institution_name||institutions.find(i=>i.id===a.institution_id)?.name||'Institution')}</strong> · ${esc(label(a.status))} · ${esc(person(a.assignee||c.office_admin))}${a.missing_documents?.length?` · Needs: ${esc(a.missing_documents.join('; '))}`:(a.status==='under_review'?' · Awaiting lender response':'')}</li>`).join('')}</ul>`:''}${!ready && c.handed_at ? '<p class="financeNotice">Customer details or files need Salesman review before further submissions.</p>' : ''}
@@ -130,7 +134,9 @@ function render(message = '') {
       ${canProcess ? `<details><summary>Add an institution application</summary>${institutions.some(i=>i.active) ? applicationForm(null,{c,files,institutions,staff}) : '<p>Ask Super Admin to configure verified institution details first. No real institutions or email recipients are supplied automatically.</p>'}</details>` : !c.handed_at ? '<p>Complete the Salesman review and explicit Admin handover first.</p>' : ''}</section>
     ${user.role === 'super_admin' ? institutionHTML(institutions) : ''}
     <section class="financeSection"><details id="financeCaseHistory"><summary>Case history</summary>${historyHTML(w.history || [],person,applications)}</details></section>`}
-    <section class="financeSection"><h2>Customer documents.</h2><p>${files.length} available files · ${esc(source.applicant_type || 'Applicant type not set')}</p><ul>${checklist(source.applicant_type).map(item=>`<li>${esc(item.label)} · ${esc(categoryProgress(item, files))}</li>`).join('')}</ul><p class="financeHint">Open a file to preview or download it securely. For a lender portal, upload only the required downloaded files. For email, attach the selected files manually in the approved email tool.</p><ul class="financeFiles">${files.map(f=>`<li><span>${esc(f.filename)}<br><small>${esc(f.category)}${f.covered_months?.length ? ' · '+esc(f.covered_months.join(', ')) : ''}</small></span><button class="textButton" data-file="${esc(f.id)}">Preview / download</button></li>`).join('')}</ul></section>`;
+    <section class="financeSection"><h2>Customer documents.</h2><p>${files.length} available files · ${esc(source.applicant_type || 'Applicant type not set')}</p><ul>${checklist(source.applicant_type).map(item=>`<li>${esc(item.label)} · ${esc(docLine(item, files, c))}</li>`).join('')}</ul>
+    ${exceptionNotice(c)}
+    ${c && ((sales && !c.handed_at) || office) ? exceptionForm(c, source.applicant_type) : ''}<p class="financeHint">Open a file to preview or download it securely. For a lender portal, upload only the required downloaded files. For email, attach the selected files manually in the approved email tool.</p><ul class="financeFiles">${files.map(f=>`<li><span>${esc(f.filename)}<br><small>${esc(f.category)}${f.covered_months?.length ? ' · '+esc(f.covered_months.join(', ')) : ''}</small></span><button class="textButton" data-file="${esc(f.id)}">Preview / download</button></li>`).join('')}</ul></section>`;
   const assignmentForm=main.querySelector('form[data-action="assign-admin"]');
   if(assignmentForm) updateAssignmentChoice(assignmentForm);
   main.querySelectorAll('[data-staff-identity]').forEach(hint=>updateStaffIdentity(hint.closest('form')));
@@ -163,6 +169,53 @@ function vehicleHTML(cv) {
       <p class="financeHint">Take the geran / VOC from Drive “2. RC GERAN COPY” as usual and attach it in the bank application. The car must be decided before submission review. Changing it sends prepared applications back to review.<br>车卡照常从 Drive「2. RC GERAN COPY」拿，附进银行申请。送件审核前一定要先定车；改车后，已准备好的申请要重新审核。</p>
       <button class="primary">Save vehicle</button></form>`
     : `<p class="financeHint">${cv.decided ? 'The Submission Admin has decided the car for bank submission.' : 'The Submission Admin confirms the car with you or Edda at bank submission.'}</p>`}</section>`;
+}
+// Document exceptions: no driving licence (stand-alone / licensed guarantor)
+// and EPF none / to follow. Notes optional. Utility bill is an optional upload.
+const licenceBasis = {standalone: 'stand-alone application / 单独申请', guarantor: 'licensed guarantor supports / 有驾照担保人支持'};
+const epfText = {none: 'no EPF contribution / 没有扣 EPF', later: 'to follow / 稍后补'};
+function docLine(item, files, c) {
+  const has = files.some(f => f.category === item.key);
+  if (item.key === 'driving_license' && c?.no_driving_licence && !has) return 'Not needed — no driving licence / 没有驾照' + (c.licence_basis ? ' (' + licenceBasis[c.licence_basis] + ')' : '');
+  if (item.key === 'epf' && c?.epf_status && !has) return c.epf_status === 'later' ? 'To follow — not needed for handover / 稍后补' : 'Not needed — ' + epfText.none;
+  if (item.key === 'utility_bill' && has) return categoryProgress(item, files) + ' · check the address matches the application / 核对地址和申请表一样';
+  return categoryProgress(item, files);
+}
+function exceptionNotice(c) {
+  if (!c || (!c.no_driving_licence && !c.epf_status)) return '';
+  const parts = [c.no_driving_licence ? '没有驾照 No driving licence' + (c.licence_basis ? ' — ' + licenceBasis[c.licence_basis] : '') : '', c.epf_status ? 'EPF: ' + epfText[c.epf_status] : ''].filter(Boolean);
+  return `<p class="financeNotice"><strong>${esc(parts.join(' · '))}</strong>${c.doc_exception_note ? ' · ' + esc(c.doc_exception_note) : ''}. Choose a lender that accepts this and tell the bank when submitting. / 请选接受的贷款公司，送件时告诉银行。</p>`;
+}
+function exceptionForm(c, kind) {
+  return `<form data-action="doc-exceptions" class="financeNoLicence"><fieldset class="field"><legend>Driving licence / 驾照</legend>
+    <label class="checkRow"><input type="radio" name="licence" value="" ${!c.no_driving_licence ? 'checked' : ''}><span>Applicant has a licence — must be uploaded / 有驾照（一定要上传）</span></label>
+    <label class="checkRow"><input type="radio" name="licence" value="none" ${c.no_driving_licence && !c.licence_basis ? 'checked' : ''}><span>No driving licence / 没有驾照</span></label>
+    <label class="checkRow"><input type="radio" name="licence" value="standalone" ${c.licence_basis === 'standalone' ? 'checked' : ''}><span>No licence — stand-alone application / 没驾照，单独申请</span></label>
+    <label class="checkRow"><input type="radio" name="licence" value="guarantor" ${c.licence_basis === 'guarantor' ? 'checked' : ''}><span>No licence — licensed guarantor supports / 没驾照，有驾照担保人支持</span></label></fieldset>
+    ${kind === 'worker' ? `<fieldset class="field"><legend>EPF</legend>
+    <label class="checkRow"><input type="radio" name="epf" value="" ${!c.epf_status ? 'checked' : ''}><span>EPF statement uploaded / required / 要上传 EPF</span></label>
+    <label class="checkRow"><input type="radio" name="epf" value="none" ${c.epf_status === 'none' ? 'checked' : ''}><span>No EPF — payslip has no EPF contribution / 没有扣 EPF</span></label>
+    <label class="checkRow"><input type="radio" name="epf" value="later" ${c.epf_status === 'later' ? 'checked' : ''}><span>EPF to follow — continue without it now / 稍后补</span></label></fieldset>` : ''}
+    ${field('doc_exception_note','Note (optional) / 备注（可不填）','text',c.doc_exception_note || '','maxlength="300"')}
+    <button class="secondary">Save document status</button><p class="financeHint">Then save the completeness review again. / 保存后请再保存一次审核。</p></form>`;
+}
+// Salesman asks the Office to reopen the case for more documents (申请补件).
+function supplementRequestHTML(c, sales, office, person) {
+  if (!c?.handed_at || c.selected_application_id) return '';
+  const pending = c.supplement_requested_at ? `<p class="financeNotice"><strong>Salesman wants to add documents / Salesman 要补件</strong> · ${esc(person(c.supplement_requested_by))} · ${esc(date(c.supplement_requested_at))}</p><ul>${(c.supplement_request || []).map(i => `<li>${esc(i)}</li>`).join('')}</ul>${c.supplement_request_note ? `<p>${esc(c.supplement_request_note)}</p>` : ''}` : '';
+  if (sales && !office && c.review_state === 'complete') return `<section class="financeSection" id="supplementRequest"><h2>Request to add documents · 申请补件</h2>
+    ${pending ? `${pending}<p class="financeHint">Waiting for the Office to return the case. / 等 Office 退回。</p><form data-action="supplement-request"><input type="hidden" name="cancel" value="1"><button class="textButton">Cancel request</button></form>`
+      : `<p class="financeHint">The case is with the Office. Ask them to return it so you can add files to this application. / 案件在 Office，申请退回后才能补件。</p><form data-action="supplement-request">${textArea('sup_items','What do you want to add? One item per line / 要补什么（一行一项）','','required maxlength="4000"')}${textArea('sup_note','Note (optional)','','maxlength="1000"')}<button class="secondary">Request to add documents</button></form>`}</section>`;
+  return office && pending ? `<section class="financeSection" id="supplementRequest"><h2>Salesman wants to add documents · Salesman 要补件</h2>${pending}<p class="financeHint">Use “Return to Salesman” below; the items are already filled in. / 用下面的「退回给 Salesman 补料」，要补的东西已帮你填好。</p></section>` : '';
+}
+// Notes to the office / Salesman (append-only, in case history).
+function notesHTML(c, history, canWrite, person) {
+  if (!c) return '';
+  const notes = history.filter(e => e.event === 'case_note' || e.event === 'returned_to_salesman').slice(0, 20);
+  if (!notes.length && !canWrite) return '';
+  return `<section class="financeSection" id="caseNotes"><h2>Notes for the office · 给 Office 的补充说明</h2>
+    ${notes.length ? `<ul class="financeNotes">${notes.map(e => `<li><strong>${e.event === 'returned_to_salesman' ? 'Returned to Salesman / 退回补料' : 'Note'}</strong> · ${esc(e.actor ? person(e.actor) : '')} · ${esc(date(e.created_at))}${e.note ? `<p>${esc(e.note)}</p>` : ''}${Array.isArray(e.evidence?.missing_items) && e.evidence.missing_items.length ? `<ul>${e.evidence.missing_items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>` : '<p class="financeHint">No notes yet.</p>'}
+    ${canWrite ? `<form data-action="case-note">${textArea('case_note','Add a note, e.g. guarantor name, relationship, income / 补充说明，例如担保人姓名、关系、收入','','required minlength="3" maxlength="1000"')}<button class="secondary">Add note</button></form>` : ''}</section>`;
 }
 function applicationForm(a, {c, files, institutions, staff}) {
   const choices = institutions.filter(i => i.active || i.id === a?.institution_id);
@@ -212,6 +265,8 @@ function historyHTML(events, person, applications) {
     application_draft_saved:'Application draft saved', submission_reviewed:'Submission preparation reviewed',
     actual_submission_recorded:'Actual submission recorded', customer_offer_selected:'Customer offer choice recorded',
     source_changed:'Customer details or documents changed', financier_under_review:'Lender review in progress',
+    returned_to_salesman:'Returned to Salesman for more information / 退回给 Salesman 补料', supplement_requested:'Salesman asked to add documents / Salesman 申请补件', supplement_request_cancelled:'Add-documents request cancelled / 取消申请补件', case_note:'Note / 补充说明', document_exceptions_updated:'Document status updated / 文件状态更新',
+    case_vehicle_set:'Vehicle recorded / 已定车', vehicle_changed_after_submission:'Vehicle changed after submission / 送件后换车', vehicle_change_notified:'Bank told about vehicle change / 已通知银行换车', submission_vehicle:'Vehicle at submission / 送件车辆',
     financier_needs_information:'Lender requested information', financier_approved:'Lender approval recorded',
     financier_rejected:'Lender rejection recorded', financier_withdrawn:'Withdrawal recorded',
   };
@@ -331,7 +386,18 @@ main.addEventListener('submit', event => {
   const app=snapshot.workspace.applications.find(a=>a.id===form.dataset.id);
   try {
     switch(form.dataset.action) {
-      case 'review': return void save(()=>api.review(c,{details_checked:values.has('details'),documents_checked:values.has('documents'),missing_items:items(get('missing')),review_note:get('note')}));
+      case 'review': {
+        // "COMPLETE" written as a missing item would itself block the case.
+        const notMissing=items(get('missing')).filter(item=>/^(complete|completed|ok|okay|nil|none|no|done|n\/a|na|-+|齐|完成|没有)$/i.test(item.trim()));
+        if(notMissing.length) throw Error(`“${notMissing[0]}” is not a missing item. When nothing is missing, leave Missing items empty and tick both checks. / 文件齐了，缺件那格请留空。`);
+        return void save(()=>api.review(c,{details_checked:values.has('details'),documents_checked:values.has('documents'),missing_items:items(get('missing')),review_note:get('note')}));
+      }
+      case 'supplement-request': {
+        if(get('cancel')) return void save(()=>api.requestSupplement(c,[],''),'Request cancelled.');
+        return void save(()=>api.requestSupplement(c,items(get('sup_items')),get('sup_note')),'Request sent. The case is now in the Office queue “Salesman wants to add documents”.');
+      }
+      case 'return-to-sales': return void save(()=>api.returnToSales(c,items(get('items')),get('return_note')),'Returned to the Salesman. The case is now in Missing documents until the Salesman saves the review again.');
+      case 'case-note': return void save(()=>api.addCaseNote(c,get('case_note')),'Note added to the case.');
       case 'case-vehicle': {
         const choice=get('vehicle');
         if(!choice) throw Error('Choose the car, or “not in stock”.');
@@ -339,6 +405,10 @@ main.addEventListener('submit', event => {
         if(outside&&!get('outside')) throw Error('Describe the car not in stock: model and year.');
         return void save(()=>api.setCaseVehicle(c,{stock:outside?null:choice,outside:outside?get('outside'):null,outside_plate:outside?get('outside_plate'):null,
           price:get('price')?Number(get('price')):null,confirmed_with:get('confirmed_with'),note:get('note')}),'Vehicle saved. Review prepared bank applications again before submitting.');
+      }
+      case 'doc-exceptions': {
+        const licence=get('licence');
+        return void save(()=>api.setDocExceptions(c,{no_licence:!!licence,basis:['standalone','guarantor'].includes(licence)?licence:null,epf:get('epf')||null,note:get('doc_exception_note')}),'Document status saved. Save the completeness review again.');
       }
       case 'vehicle-notice': return void save(()=>api.ackVehicleNotice(c,get('note')),'Recorded that the bank was told about the vehicle change.');
       case 'handoff': return void save(()=>api.handoff(c,get('office'),get('note')),'Complete case handed over to the receiving coordinator.');

@@ -42,3 +42,7 @@ export const searchStock = query => db.rpc('e2_finance_vehicle_search', {query})
 export const setCaseVehicle = (c, {stock, outside, outside_plate, price, confirmed_with, note}) => db.rpc('e2_finance_set_case_vehicle', {target: c.id, expected_revision: c.revision,
   stock_vehicle: stock || null, outside: outside || null, outside_plate: outside_plate || null, price: price || null, confirmed_with, note}).then(check);
 export const ackVehicleNotice = (c, note) => db.rpc('e2_finance_ack_vehicle_notice', {target: c.id, expected_revision: c.revision, note}).then(check);
+export const setDocExceptions = (c, {no_licence, basis, epf, note}) => db.rpc('e2_finance_set_doc_exceptions', {target: c.id, expected_revision: c.revision, no_licence, basis, epf, note}).then(check);
+export const returnToSales = (c, items, note) => db.rpc('e2_finance_return_to_sales', {target: c.id, expected_revision: c.revision, items, note}).then(check);
+export const addCaseNote = (c, note) => db.rpc('e2_finance_add_case_note', {target: c.id, note}).then(check);
+export const requestSupplement = (c, items, note) => db.rpc('e2_finance_request_supplement', {target: c.id, expected_revision: c.revision, items, note}).then(check);

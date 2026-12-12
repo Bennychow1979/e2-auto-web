@@ -41,6 +41,7 @@ export function documentHint(hint){
 }
 export function documentProgress(item,rows,now=new Date()){
  const c=documentCoverage(item,rows,now);
+ if(item.optional&&!c.files)return ft('Optional · not uploaded');
  return item.months?ft('{count} / {total} months uploaded',{count:c.months,total:item.months})+(c.missing.length?' · '+ft('Missing: {months}',{months:c.missing.join(', ')}):''):ft('{count} file(s) uploaded',{count:c.files});
 }
 export function documentSummary(items,rows,requirements){

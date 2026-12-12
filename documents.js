@@ -2,7 +2,7 @@ import {ft,flowHTML,flowURL,flowLocale,setupCustomerFlow,documentHint,documentPr
 import {requirementItems,retainedItems,requirementSummary,requirementNotice} from './loan-document-requirements.mjs';
 import {db,staffView,check,sessionUser,application,documentRows,setType,reserve,finish,remove,storage,download,requirements,institutionChoices,selectInstitution} from './document-data.js?v=assisted-20261206-1';
 import {checklist,applicantTypes,recentMonths,categoryProgress,MAX_BYTES,fileType} from './document-fields.js';
-import {esc} from './loan-ui.js?v=flow-20261113';
+import {esc} from './loan-ui.js?v=flow-20261212';
 import {validId} from './saved-intent.js';
 import {createDocumentPreview} from './document-preview.js?v=flow-20261113';
 setupCustomerFlow();
