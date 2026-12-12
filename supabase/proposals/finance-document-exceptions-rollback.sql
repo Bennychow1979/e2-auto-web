@@ -1,4 +1,4 @@
--- Rollback for 20261212030000_finance_document_exceptions.sql. Restores the
+-- Rollback for 20261212102744_finance_document_exceptions.sql. Restores the
 -- previous functions exactly. Fails if utility_bill files exist (move or
 -- delete them first). Recorded exceptions are dropped; history stays in finance_events.
 begin;

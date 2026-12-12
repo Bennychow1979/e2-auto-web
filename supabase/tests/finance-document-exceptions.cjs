@@ -1,4 +1,4 @@
-// LOCAL synthetic regression for 20261212030000_finance_document_exceptions.sql:
+// LOCAL synthetic regression for 20261212102744_finance_document_exceptions.sql:
 // an applicant without a driving licence can be reviewed and handed over once
 // "no driving licence" is recorded with a reason; everything else unchanged.
 // PGlite only, network disabled, fictional data. Rollback is replayed at the end.
@@ -18,7 +18,7 @@ const migrations=[
  '202610080001_case_submissions.sql','202610200006_applicant_upload_defaults.sql','20261116152527_aira_public_intake.sql',
  '202612040001_sales_assisted_intake.sql','202612040002_sales_assisted_finance_followup.sql','202612040003_assisted_draft_cleanup.sql',
  '20261207033438_finance_followup_dates.sql','20261207074744_office_admin_assisted_intake.sql',
- '20261210110214_assisted_optional_vehicle.sql','20261210110316_finance_vehicle_at_submission.sql','20261212030000_finance_document_exceptions.sql'
+ '20261210110214_assisted_optional_vehicle.sql','20261210110316_finance_vehicle_at_submission.sql','20261212102744_finance_document_exceptions.sql'
 ];
 (async()=>{
  const db=new PGlite();const steps=[];let passed=0;

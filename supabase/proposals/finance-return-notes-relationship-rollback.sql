@@ -1,4 +1,4 @@
--- Rollback for 20261212080000_finance_return_notes_relationship.sql. Restores
+-- Rollback for 20261212102854_finance_return_notes_relationship.sql. Restores
 -- the previous functions exactly. Refuses while guarantor intake files exist.
 -- Saved *_relation_other answers stay in stored details but are no longer accepted on save.
 begin;

@@ -12,7 +12,7 @@
 -- 3. Optional upload category "guarantor" (guarantor IC, payslips...) for
 --    customer / staff-assisted intake and registered-customer uploads.
 -- 4. Relationship "Other" must say who: e1/e2 emergency contacts and guarantor.
--- Requires 20261212030000_finance_document_exceptions.sql.
+-- Requires 20261212102744_finance_document_exceptions.sql.
 -- Rollback: supabase/proposals/finance-return-notes-relationship-rollback.sql
 begin;
 
