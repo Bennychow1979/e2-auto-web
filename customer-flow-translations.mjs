@@ -250,7 +250,7 @@ Applicant’s own IC · front side|IC pemohon sendiri · hadapan|申请人本人
 Applicant’s own IC · back side|IC pemohon sendiri · belakang|申请人本人身份证 · 背面
 Applicant’s own driving licence (if the applicant has one)|Lesen memandu pemohon sendiri (jika ada)|申请人本人的驾驶执照（如有）
 Utility bill (electricity / water)|Bil utiliti (elektrik / air)|水电费单（电费 / 水费）
-Optional · latest electricity or water bill|Pilihan · bil elektrik atau air terkini|可选 · 最近的电费或水费单
+Optional · latest electricity or water bill for your current home — same address as in the application|Pilihan · bil elektrik atau air terkini untuk kediaman semasa — alamat sama seperti dalam permohonan|可选 · 现住址最近的电费或水费单，地址要和申请表上的一样
 Optional · not uploaded|Pilihan · belum dimuat naik|可选 · 未上传
 Payslips / commission statements|Slip gaji / penyata komisen|薪资单／佣金结单
 Payslips|Slip gaji|薪资单

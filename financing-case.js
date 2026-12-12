@@ -175,6 +175,7 @@ function docLine(item, files, c) {
   const has = files.some(f => f.category === item.key);
   if (item.key === 'driving_license' && c?.no_driving_licence && !has) return 'Not needed — no driving licence / 没有驾照' + (c.licence_basis ? ' (' + licenceBasis[c.licence_basis] + ')' : '');
   if (item.key === 'epf' && c?.epf_status && !has) return c.epf_status === 'later' ? 'To follow — not needed for handover / 稍后补' : 'Not needed — ' + epfText.none;
+  if (item.key === 'utility_bill' && has) return categoryProgress(item, files) + ' · check the address matches the application / 核对地址和申请表一样';
   return categoryProgress(item, files);
 }
 function exceptionNotice(c) {
