@@ -1,7 +1,7 @@
 import {financingEnabled} from './financing-feature.mjs';
 // Do not initialize staff Auth or query new schema before rollout activation.
 const enabled=financingEnabled();
-const api=enabled?await import('./financing-data.js?v=doc-exceptions-1'):null;
+const api=enabled?await import('./financing-data.js?v=return-notes-1'):null;
 import {esc, rm} from './loan-ui.js';
 import {checklist, categoryProgress} from './document-fields.js';
 import {createDocumentPreview} from './document-preview.js?v=pdf-preview-1';
@@ -124,6 +124,8 @@ function render(message = '') {
     ${sales && ready && !c.handed_at ? `<section class="financeSection"><h2>2. Hand over to case coordinator.</h2><form data-action="handoff"><label class="field"><span>Receiving coordinator</span><select name="office" required><option value="">Choose the receiving coordinator</option>${options(coordinators,c.coordinator,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Handover note','','required')}${check('access','I confirm the case is complete. This coordinator will receive its details and documents, then assign the Submission Admin.')}<button class="primary">Hand over complete case →</button><p class="financeHint">${coordinators.length ? 'The coordinator receives the case and controls Admin assignment.' : 'No receiving coordinator is configured. Super Admin must verify the staff identity and enable the dispatcher capability before handover.'}</p></form></section>` : ''}
     ${canAssign ? `<section class="financeSection" id="assignment"><h2>Assign the Submission Admin.</h2><p>Your coordinator capability covers all submitted loan cases. You can assign or reassign this Admin after Salesman handover. Submission actions belong to the assigned Admin.</p><form data-action="assign-admin" data-current-admin="${esc(c.office_admin || '')}"><label class="field"><span>Responsible Submission Admin</span><select name="office" required><option value="">Choose the Admin</option>${options(officeChoices,c.office_admin,'user_id','choice_name')}</select></label><p class="financeStaffIdentity" data-staff-identity aria-live="polite"></p>${textArea('note','Assignment / reassignment reason','','required')}${check('access','Give this Admin access to the case and its documents. The previous Admin loses assigned-case access unless separately authorized as a global loan coordinator or Super Admin.')}<p class="financeHint" data-assignment-hint role="status"></p><button class="primary" disabled>Save Admin assignment</button></form></section>` : ''}
     ${c.handed_at && !c.office_admin ? `<p class="financeNotice">Awaiting ${esc(person(c.coordinator))} to assign the Submission Admin.</p>` : ''}
+    ${notesHTML(c, w?.history || [], (sales || office), person)}
+    ${office && c.handed_at && !c.selected_application_id ? `<section class="financeSection" id="returnToSales"><h2>Return to Salesman for more information · 退回给 Salesman 补料</h2><form data-action="return-to-sales">${textArea('items','What must the Salesman add? One item per line / 要补什么（一行一项）','','required maxlength="4000"')}${textArea('return_note','Note to the Salesman (optional)','','maxlength="1000"')}<p class="financeHint">The Salesman can then add files to this application and saves the completeness review again. Bank applications already submitted are not changed; prepared ones go back to review. / Salesman 补件后要再保存一次审核；已送出的银行申请不受影响，已准备未送的要重审。</p><button class="secondary">Return to Salesman</button></form></section>` : ''}
     ${c.handed_at ? vehicleHTML(w?.case_vehicle) : ''}
     <section class="financeSection"><h2>Bank & credit applications.</h2><p>Each institution has its own submission, reference, follow-up and offer. Approval is not disbursement or delivery.</p>
       ${applications.length?`<ul aria-label="Lender follow-up overview">${applications.map(a=>`<li><strong>${esc(a.institution_name||institutions.find(i=>i.id===a.institution_id)?.name||'Institution')}</strong> · ${esc(label(a.status))} · ${esc(person(a.assignee||c.office_admin))}${a.missing_documents?.length?` · Needs: ${esc(a.missing_documents.join('; '))}`:(a.status==='under_review'?' · Awaiting lender response':'')}</li>`).join('')}</ul>`:''}${!ready && c.handed_at ? '<p class="financeNotice">Customer details or files need Salesman review before further submissions.</p>' : ''}
@@ -196,6 +198,15 @@ function exceptionForm(c, kind) {
     ${field('doc_exception_note','Note (optional) / 备注（可不填）','text',c.doc_exception_note || '','maxlength="300"')}
     <button class="secondary">Save document status</button><p class="financeHint">Then save the completeness review again. / 保存后请再保存一次审核。</p></form>`;
 }
+// Notes to the office / Salesman (append-only, in case history).
+function notesHTML(c, history, canWrite, person) {
+  if (!c) return '';
+  const notes = history.filter(e => e.event === 'case_note' || e.event === 'returned_to_salesman').slice(0, 20);
+  if (!notes.length && !canWrite) return '';
+  return `<section class="financeSection" id="caseNotes"><h2>Notes for the office · 给 Office 的补充说明</h2>
+    ${notes.length ? `<ul class="financeNotes">${notes.map(e => `<li><strong>${e.event === 'returned_to_salesman' ? 'Returned to Salesman / 退回补料' : 'Note'}</strong> · ${esc(e.actor ? person(e.actor) : '')} · ${esc(date(e.created_at))}${e.note ? `<p>${esc(e.note)}</p>` : ''}${Array.isArray(e.evidence?.missing_items) && e.evidence.missing_items.length ? `<ul>${e.evidence.missing_items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>` : '<p class="financeHint">No notes yet.</p>'}
+    ${canWrite ? `<form data-action="case-note">${textArea('case_note','Add a note, e.g. guarantor name, relationship, income / 补充说明，例如担保人姓名、关系、收入','','required minlength="3" maxlength="1000"')}<button class="secondary">Add note</button></form>` : ''}</section>`;
+}
 function applicationForm(a, {c, files, institutions, staff}) {
   const choices = institutions.filter(i => i.active || i.id === a?.institution_id);
   const assignees = staff.filter(p => p.active !== false && ['office_admin','admin','super_admin'].includes(p.role));
@@ -244,6 +255,8 @@ function historyHTML(events, person, applications) {
     application_draft_saved:'Application draft saved', submission_reviewed:'Submission preparation reviewed',
     actual_submission_recorded:'Actual submission recorded', customer_offer_selected:'Customer offer choice recorded',
     source_changed:'Customer details or documents changed', financier_under_review:'Lender review in progress',
+    returned_to_salesman:'Returned to Salesman for more information / 退回给 Salesman 补料', case_note:'Note / 补充说明', document_exceptions_updated:'Document status updated / 文件状态更新',
+    case_vehicle_set:'Vehicle recorded / 已定车', vehicle_changed_after_submission:'Vehicle changed after submission / 送件后换车', vehicle_change_notified:'Bank told about vehicle change / 已通知银行换车', submission_vehicle:'Vehicle at submission / 送件车辆',
     financier_needs_information:'Lender requested information', financier_approved:'Lender approval recorded',
     financier_rejected:'Lender rejection recorded', financier_withdrawn:'Withdrawal recorded',
   };
@@ -363,7 +376,14 @@ main.addEventListener('submit', event => {
   const app=snapshot.workspace.applications.find(a=>a.id===form.dataset.id);
   try {
     switch(form.dataset.action) {
-      case 'review': return void save(()=>api.review(c,{details_checked:values.has('details'),documents_checked:values.has('documents'),missing_items:items(get('missing')),review_note:get('note')}));
+      case 'review': {
+        // "COMPLETE" written as a missing item would itself block the case.
+        const notMissing=items(get('missing')).filter(item=>/^(complete|completed|ok|okay|nil|none|no|done|n\/a|na|-+|齐|完成|没有)$/i.test(item.trim()));
+        if(notMissing.length) throw Error(`“${notMissing[0]}” is not a missing item. When nothing is missing, leave Missing items empty and tick both checks. / 文件齐了，缺件那格请留空。`);
+        return void save(()=>api.review(c,{details_checked:values.has('details'),documents_checked:values.has('documents'),missing_items:items(get('missing')),review_note:get('note')}));
+      }
+      case 'return-to-sales': return void save(()=>api.returnToSales(c,items(get('items')),get('return_note')),'Returned to the Salesman. The case is now in Missing documents until the Salesman saves the review again.');
+      case 'case-note': return void save(()=>api.addCaseNote(c,get('case_note')),'Note added to the case.');
       case 'case-vehicle': {
         const choice=get('vehicle');
         if(!choice) throw Error('Choose the car, or “not in stock”.');

@@ -96,6 +96,8 @@ export function financingDataMock() {
     export const setCaseVehicle = (...args) => state().mutate('setCaseVehicle', args);
     export const ackVehicleNotice = (...args) => state().mutate('ackVehicleNotice', args);
     export const setDocExceptions = (...args) => state().mutate('setDocExceptions', args);
+    export const returnToSales = (...args) => state().mutate('returnToSales', args);
+    export const addCaseNote = (...args) => state().mutate('addCaseNote', args);
   `;
 }
 
@@ -207,6 +209,12 @@ export function initializeFinancingFixture(data) {
         Object.assign(c, {revision: c.revision + 1});
         state.applications.filter(row => row.status === 'ready').forEach(row => Object.assign(row, {status: 'draft', revision: row.revision + 1}));
       }
+      if (method === 'returnToSales') {
+        if (!args[1].length) throw Error('List what the Salesman must add.');
+        Object.assign(c, {review_state: 'needs_information', missing_items: args[1], reviewed_content_revision: null, revision: c.revision + 1});
+        state.history.unshift({id: 'h-ret-' + state.history.length, event: 'returned_to_salesman', note: args[2] || '', evidence: {missing_items: args[1]}, actor: state.user.id, created_at: '2026-02-01T00:00:00.000Z'});
+      }
+      if (method === 'addCaseNote') state.history.unshift({id: 'h-note-' + state.history.length, event: 'case_note', note: args[1], actor: state.user.id, created_at: '2026-02-01T00:00:00.000Z'});
       if (method === 'setDocExceptions') {
         const p = args[1];
         Object.assign(c, {no_driving_licence: !!p.no_licence, licence_basis: p.no_licence ? p.basis : null, epf_status: p.epf, doc_exception_note: String(p.note || '').trim(), revision: c.revision + 1});

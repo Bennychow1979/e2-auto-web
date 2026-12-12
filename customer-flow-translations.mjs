@@ -249,6 +249,9 @@ Driving licence|Lesen memandu|驾驶执照
 Applicant’s own IC · front side|IC pemohon sendiri · hadapan|申请人本人身份证 · 正面
 Applicant’s own IC · back side|IC pemohon sendiri · belakang|申请人本人身份证 · 背面
 Applicant’s own driving licence (if the applicant has one)|Lesen memandu pemohon sendiri (jika ada)|申请人本人的驾驶执照（如有）
+Optional · guarantor IC, payslips or other documents if a guarantor supports the application|Pilihan · I/C, slip gaji atau dokumen lain penjamin jika ada penjamin|可选 · 有担保人时，上传担保人的 IC、payslip 或其他文件
+If Other: who is this person?|Jika lain-lain: siapa orang ini?|如选其他：这个人是谁？
+If Other: relationship with the hirer|Jika lain-lain: hubungan dengan pemohon|如选其他：和申请人的关系
 Utility bill (electricity / water)|Bil utiliti (elektrik / air)|水电费单（电费 / 水费）
 Optional · latest electricity or water bill for your current home — same address as in the application|Pilihan · bil elektrik atau air terkini untuk kediaman semasa — alamat sama seperti dalam permohonan|可选 · 现住址最近的电费或水费单，地址要和申请表上的一样
 Optional · not uploaded|Pilihan · belum dimuat naik|可选 · 未上传

@@ -1,7 +1,7 @@
-import {sections,visibleField,steps} from './loan-fields.js';
+import {sections,visibleField,steps,requiredField} from './loan-fields.js';
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const rm=n=>'RM'+Number(n).toLocaleString('en-MY');
-export function renderField([key,label,sub,type,required],details,price,translate=x=>x){const value=details[key]??'',attrs=`id="field_${key}" name="${key}" ${required?'required':''} autocomplete="off"`;let control;
+export function renderField([key,label,sub,type,required],details,price,translate=x=>x){required=requiredField(key,required);const value=details[key]??'',attrs=`id="field_${key}" name="${key}" ${required?'required':''} autocomplete="off"`;let control;
  if(Array.isArray(type)||type==='year'||type==='months'){const choices=Array.isArray(type)?type:type==='year'?Array.from({length:new Date().getFullYear()-1939},(_,i)=>String(new Date().getFullYear()-i)):Array.from({length:12},(_,i)=>String(i));control=`<select ${attrs}><option value="">${esc(translate('Choose an option'))}</option>${choices.map(x=>`<option value="${esc(x)}" ${String(value)===x?'selected':''}>${esc(translate(x))}</option>`).join('')}</select>`}
  else if(type==='textarea')control=`<textarea ${attrs} maxlength="300" rows="2">${esc(value)}</textarea>`;
  else control=`<input ${attrs} type="${type}" value="${esc(value)}" ${type==='number'?`min="0" max="${key==='deposit'?price:key.includes('work_')?80:99999999}" step="1"`:'maxlength="150"'}>`;

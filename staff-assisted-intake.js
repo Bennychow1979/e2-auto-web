@@ -127,7 +127,7 @@ async function open(id){
  if(!supplement){drawFields();
  get('assistedDetails').oninput=()=>{dirty=true};
  get('assistedDetails').onchange=e=>{
-  if(['guarantor','credit','g_credit'].includes(e.target.name)){collect();drawFields()}
+  if(['guarantor','credit','g_credit','e1_relation','e2_relation','g_relation'].includes(e.target.name)){collect();drawFields()}
  };
  get('assistedSave').onclick=()=>run(()=>save('save'));
  get('assistedVehicle').onsubmit=e=>{e.preventDefault();const vehicle=new FormData(e.target).get('vehicle');run(async()=>{
