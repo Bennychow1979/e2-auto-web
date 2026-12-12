@@ -21,5 +21,6 @@ begin
 end $$;
 alter table public.intake_files drop constraint intake_files_category_check,
  add constraint intake_files_category_check check(category in ('ic_front','ic_back','driving_license','payslip','bank_statement','epf','company_bank_statement','ssm','utility_bill'));
-drop function public.e2_finance_return_to_sales(uuid,bigint,text[],text),public.e2_finance_add_case_note(uuid,text);
+drop function public.e2_finance_request_supplement(uuid,bigint,text[],text),public.e2_finance_return_to_sales(uuid,bigint,text[],text),public.e2_finance_add_case_note(uuid,text);
+alter table public.finance_cases drop column supplement_request,drop column supplement_requested_by,drop column supplement_requested_at,drop column supplement_request_note;
 commit;

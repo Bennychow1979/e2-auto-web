@@ -54,3 +54,26 @@ test('"COMPLETE" written as a missing item is refused with a clear message', asy
   await expect(page.locator('#financeError')).toContainText('is not a missing item');
   expect(await calls(page, 'review')).toHaveLength(0);
 });
+
+test('Salesman requests to add documents; Office sees it with the return prefilled', async ({page}) => {
+  await install(page, {role: 'sales', caseOverrides: {review_state: 'complete'}});
+  const form = page.locator('form[data-action="supplement-request"]');
+  await form.locator('[name="sup_items"]').fill('Guarantor IC\nGuarantor payslip');
+  await form.locator('[name="sup_note"]').fill('Customer brings guarantor tomorrow');
+  await form.getByRole('button', {name: 'Request to add documents'}).click();
+  await expect(page.locator('#supplementRequest')).toContainText('Waiting for the Office to return the case');
+  await expect(page.locator('#supplementRequest')).toContainText('Guarantor payslip');
+  const [[, items, note]] = await calls(page, 'requestSupplement');
+  expect([items, note]).toEqual([['Guarantor IC', 'Guarantor payslip'], 'Customer brings guarantor tomorrow']);
+  await page.getByRole('button', {name: 'Cancel request'}).click();
+  await expect(page.locator('form[data-action="supplement-request"] [name="sup_items"]')).toBeVisible();
+});
+
+test('Office sees the Salesman request and the return form is prefilled', async ({page}) => {
+  await install(page, {role: 'office_admin', caseOverrides: {review_state: 'complete', supplement_request: ['Guarantor IC', 'Guarantor payslip'], supplement_request_note: 'Customer brings guarantor tomorrow', supplement_requested_at: '2026-02-01T00:00:00.000Z'}});
+  await expect(page.locator('#supplementRequest')).toContainText('Salesman wants to add documents / Salesman 要补件');
+  await expect(page.locator('form[data-action="return-to-sales"] [name="items"]')).toHaveValue('Guarantor IC\nGuarantor payslip');
+  await page.getByRole('button', {name: 'Return to Salesman'}).click();
+  await expect(page.locator('#supplementRequest')).toHaveCount(0);
+  expect((await calls(page, 'returnToSales'))[0][1]).toEqual(['Guarantor IC', 'Guarantor payslip']);
+});

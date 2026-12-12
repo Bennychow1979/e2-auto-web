@@ -1,7 +1,7 @@
 // Read-only overview. Existing database RLS is authoritative for every row.
 export const PAGE_SIZE=20;
 const CASE_FIELDS='id,case_name,intake_id,loan_id,salesperson,coordinator,office_admin,handed_at,review_state,missing_items,updated_at';
-const TASKS=['all','unassigned','new','needs_information','awaiting_lender','today','overdue'];
+const TASKS=['all','unassigned','new','supplement','needs_information','awaiting_lender','today','overdue'];
 export function createOverviewApi(db){
  const checked=r=>{if(r.error)throw r.error;return r.data};
  // Reuse the same parent-case predicates for queue totals and paginated rows.
@@ -14,6 +14,8 @@ export function createOverviewApi(db){
   if(task==='unassigned')query=query.is('office_admin',null);
   // New for the Admin: assigned, no bank application started yet.
   if(task==='new')query=query.not('office_admin','is',null).is('new_applications',null);
+  // Salesman asked the Office to reopen the case for more documents.
+  if(task==='supplement')query=query.not('supplement_requested_at','is',null);
   // Left embedding plus OR retains Salesman-only missing cases with no bank rows.
   if(task==='needs_information')query=query.eq('task_applications.status','needs_information').or('review_state.eq.needs_information,task_applications.not.is.null');
   if(task==='awaiting_lender')query=query.in('task_applications.status',['submitted','under_review']).not('task_applications','is',null);

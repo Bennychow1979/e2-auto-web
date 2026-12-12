@@ -54,8 +54,8 @@ test('awaiting reply uses only submitted or under-review banks and combines safe
 
 test('queue totals use exact parent counts, not visible-page length or bank-row totals',async()=>{
  const {api,calls}=fixture({finance_cases:ops=>({data:null,count:ops.some(x=>x[0]==='or')?8:ops.some(x=>x[0]==='in')?31:ops.some(x=>x[0]==='is')?26:65})});
- assert.deepEqual(await api.totals(),{all:65,unassigned:26,new:26,needs_information:8,awaiting_lender:31,today:65,overdue:65});
- assert.equal(calls.length,7);
+ assert.deepEqual(await api.totals(),{all:65,unassigned:26,new:26,supplement:65,needs_information:8,awaiting_lender:31,today:65,overdue:65});
+ assert.equal(calls.length,8);
  for(const [table,ops] of calls){
   assert.equal(table,'finance_cases');assert.deepEqual(ops[0][2],{head:true,count:'exact'});
   assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','handed_at','is',null])));
@@ -111,4 +111,11 @@ test('new queue: assigned to an Admin and no bank application yet',async()=>{
  assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','office_admin','is',null])));
  assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['is','new_applications',null])));
  assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','handed_at','is',null])));
+});
+
+test('supplement queue: Salesman asked to add documents',async()=>{
+ const {api,calls}=fixture({finance_cases:()=>({data:[],count:0})});
+ await api.list({task:'supplement'});
+ const [,ops]=calls[0];
+ assert(ops.some(x=>JSON.stringify(x)===JSON.stringify(['not','supplement_requested_at','is',null])));
 });

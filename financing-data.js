@@ -45,3 +45,4 @@ export const ackVehicleNotice = (c, note) => db.rpc('e2_finance_ack_vehicle_noti
 export const setDocExceptions = (c, {no_licence, basis, epf, note}) => db.rpc('e2_finance_set_doc_exceptions', {target: c.id, expected_revision: c.revision, no_licence, basis, epf, note}).then(check);
 export const returnToSales = (c, items, note) => db.rpc('e2_finance_return_to_sales', {target: c.id, expected_revision: c.revision, items, note}).then(check);
 export const addCaseNote = (c, note) => db.rpc('e2_finance_add_case_note', {target: c.id, note}).then(check);
+export const requestSupplement = (c, items, note) => db.rpc('e2_finance_request_supplement', {target: c.id, expected_revision: c.revision, items, note}).then(check);

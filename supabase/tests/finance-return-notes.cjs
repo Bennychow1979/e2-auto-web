@@ -86,7 +86,7 @@ const migrations=[
   const requiredMissing=async(caseId,label)=>{await root();const r=await scalar('select public.e2_finance_required_missing($1)',[caseId]);await as(label);return r};  const rpc=(name,args)=>scalar(`select public.${name}(${args.map((_,i)=>'$'+(i+1)).join(',')})`,args);
   const caseRow=async(id,label)=>{await root();const r=await row('select * from public.finance_cases where id=$1',[id]);await as(label);return r};
   await root();
-  for(const fn of ['e2_finance_return_to_sales(uuid,bigint,text[],text)','e2_finance_add_case_note(uuid,text)'])check(await scalar(`select has_function_privilege('anon','public.${fn}','execute')`),false,'Public cannot call '+fn.split('(')[0]);
+  for(const fn of ['e2_finance_request_supplement(uuid,bigint,text[],text)','e2_finance_return_to_sales(uuid,bigint,text[],text)','e2_finance_add_case_note(uuid,text)'])check(await scalar(`select has_function_privilege('anon','public.${fn}','execute')`),false,'Public cannot call '+fn.split('(')[0]);
 
   // ---- relationship "Other" must say who
   const val=(d,complete=true)=>scalar('select public.e2_validate_intake_details($1,$2,$3)',[JSON.stringify(d),complete,100000]);
@@ -119,10 +119,21 @@ const migrations=[
   await as('coordinator');c=await row('select * from public.e2_assign_finance_admin($1,$2,$3,$4)',[c.id,ids.otherOffice,'FICTIONAL assign another Admin',c.revision]);
   await as('office');c=await caseRow(c.id,'office');
   await reject(()=>row('select * from public.e2_finance_return_to_sales($1,$2,$3,$4)',[c.id,c.revision,['Guarantor IC'],'']),'Salesman cannot return the case to himself',/Office Admin access/);
+  // Salesman asks first ("申请补件"); Office queue shows it; return clears it
+  const reqSup=(c,items,note='')=>row('select * from public.e2_finance_request_supplement($1,$2,$3,$4)',[c.id,c.revision,items,note]);
+  c=await caseRow(c.id,'otherOffice');await reject(()=>reqSup(c,['Guarantor IC']),'Only the case Salesman can request',/intake owner|Salesman|access/);
+  c=await caseRow(c.id,'office');
+  c=await reqSup(c,['Guarantor IC','  ','Guarantor payslip'],'Customer brings guarantor tomorrow');
+  check([c.supplement_request,c.supplement_request_note,!!c.supplement_requested_at],[['Guarantor IC','Guarantor payslip'],'Customer brings guarantor tomorrow',true],'Salesman requests to add documents');
+  await reject(()=>upload(intake,'guarantor',[]),'A request alone does not reopen uploads',/./);
+  c=await caseRow(c.id,'office');c=await reqSup(c,[]);check(c.supplement_requested_at,null,'Salesman can cancel the request');
+  c=await reqSup(c,['Guarantor IC','Guarantor payslip']);
   c=await caseRow(c.id,'otherOffice');
   await reject(()=>row('select * from public.e2_finance_return_to_sales($1,$2,$3,$4)',[c.id,c.revision,[],'']),'Return needs at least one item',/List what/);
   c=await row('select * from public.e2_finance_return_to_sales($1,$2,$3,$4)',[c.id,c.revision,['Guarantor IC front and back','  ','Latest guarantor payslip'],'Bank asked for a guarantor']);
   check([c.review_state,c.missing_items,!!c.handed_at],['needs_information',['Guarantor IC front and back','Latest guarantor payslip'],true],'Assigned Admin returns the case with the items to add');
+  check(c.supplement_requested_at,null,'Return clears the Salesman request');
+  c=await caseRow(c.id,'office');await reject(()=>reqSup(c,['More']),'No new request while the case is already returned',/already returned/);
   await root();check(await scalar('select status from public.intake_submissions where id=$1',[intake]),'Needs information','Source reopened for the Salesman');
   await as('office');const gfile=await upload(intake,'guarantor',[]);
   await root();check(await scalar("select count(*)::int from public.intake_files where submission_id=$1 and category='guarantor' and state='ready'",[intake]),1,'Salesman adds guarantor documents to the same application');
