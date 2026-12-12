@@ -95,6 +95,7 @@ export function financingDataMock() {
     export const searchStock = (...args) => state().searchStock(...args);
     export const setCaseVehicle = (...args) => state().mutate('setCaseVehicle', args);
     export const ackVehicleNotice = (...args) => state().mutate('ackVehicleNotice', args);
+    export const setNoLicence = (...args) => state().mutate('setNoLicence', args);
   `;
 }
 
@@ -205,6 +206,10 @@ export function initializeFinancingFixture(data) {
           notice_pending: !!state.caseVehicle?.notice_pending || (changed && (state.caseVehicle?.version || 0) > 0 && state.applications.some(row => row.submitted_at))};
         Object.assign(c, {revision: c.revision + 1});
         state.applications.filter(row => row.status === 'ready').forEach(row => Object.assign(row, {status: 'draft', revision: row.revision + 1}));
+      }
+      if (method === 'setNoLicence') {
+        if (args[1] && String(args[2] || '').trim().length < 5) throw Error('Give the reason (e.g. who will drive the car), 5-300 characters.');
+        Object.assign(c, {no_driving_licence: !!args[1], no_licence_note: args[1] ? String(args[2]).trim() : '', revision: c.revision + 1});
       }
       if (method === 'ackVehicleNotice') {state.caseVehicle.notice_pending = false; Object.assign(c, {revision: c.revision + 1});}
       if (method === 'saveInstitution') throw Error('Institution mutation not part of this browser fixture.');

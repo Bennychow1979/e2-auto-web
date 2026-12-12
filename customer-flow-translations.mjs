@@ -248,7 +248,7 @@ IC — back|IC — belakang|身份证背面
 Driving licence|Lesen memandu|驾驶执照
 Applicant’s own IC · front side|IC pemohon sendiri · hadapan|申请人本人身份证 · 正面
 Applicant’s own IC · back side|IC pemohon sendiri · belakang|申请人本人身份证 · 背面
-Applicant’s own driving licence|Lesen memandu pemohon sendiri|申请人本人的驾驶执照
+Applicant’s own driving licence (if the applicant has one)|Lesen memandu pemohon sendiri (jika ada)|申请人本人的驾驶执照（如有）
 Payslips / commission statements|Slip gaji / penyata komisen|薪资单／佣金结单
 Payslips|Slip gaji|薪资单
 Bank statements / transaction history|Penyata bank / sejarah transaksi|银行结单／交易记录

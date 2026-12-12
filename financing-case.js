@@ -1,7 +1,7 @@
 import {financingEnabled} from './financing-feature.mjs';
 // Do not initialize staff Auth or query new schema before rollout activation.
 const enabled=financingEnabled();
-const api=enabled?await import('./financing-data.js?v=finance-basic-1'):null;
+const api=enabled?await import('./financing-data.js?v=no-licence-1'):null;
 import {esc, rm} from './loan-ui.js';
 import {checklist, categoryProgress} from './document-fields.js';
 import {createDocumentPreview} from './document-preview.js?v=pdf-preview-1';
@@ -130,7 +130,9 @@ function render(message = '') {
       ${canProcess ? `<details><summary>Add an institution application</summary>${institutions.some(i=>i.active) ? applicationForm(null,{c,files,institutions,staff}) : '<p>Ask Super Admin to configure verified institution details first. No real institutions or email recipients are supplied automatically.</p>'}</details>` : !c.handed_at ? '<p>Complete the Salesman review and explicit Admin handover first.</p>' : ''}</section>
     ${user.role === 'super_admin' ? institutionHTML(institutions) : ''}
     <section class="financeSection"><details id="financeCaseHistory"><summary>Case history</summary>${historyHTML(w.history || [],person,applications)}</details></section>`}
-    <section class="financeSection"><h2>Customer documents.</h2><p>${files.length} available files · ${esc(source.applicant_type || 'Applicant type not set')}</p><ul>${checklist(source.applicant_type).map(item=>`<li>${esc(item.label)} · ${esc(categoryProgress(item, files))}</li>`).join('')}</ul><p class="financeHint">Open a file to preview or download it securely. For a lender portal, upload only the required downloaded files. For email, attach the selected files manually in the approved email tool.</p><ul class="financeFiles">${files.map(f=>`<li><span>${esc(f.filename)}<br><small>${esc(f.category)}${f.covered_months?.length ? ' · '+esc(f.covered_months.join(', ')) : ''}</small></span><button class="textButton" data-file="${esc(f.id)}">Preview / download</button></li>`).join('')}</ul></section>`;
+    <section class="financeSection"><h2>Customer documents.</h2><p>${files.length} available files · ${esc(source.applicant_type || 'Applicant type not set')}</p><ul>${checklist(source.applicant_type).map(item=>`<li>${esc(item.label)} · ${item.key === 'driving_license' && c?.no_driving_licence && !files.some(f => f.category === 'driving_license') ? 'Not needed — applicant has no driving licence / 客户没有驾照' : esc(categoryProgress(item, files))}</li>`).join('')}</ul>
+    ${c?.no_driving_licence ? `<p class="financeNotice"><strong>客户没有驾照 Applicant has no driving licence:</strong> ${esc(c.no_licence_note)}. Tell the bank when submitting. / 送银行时请告诉银行。</p>` : ''}
+    ${c && ((sales && !c.handed_at) || office) ? `<form data-action="no-licence" class="financeNoLicence"><label class="checkRow"><input type="checkbox" name="no_licence" ${c.no_driving_licence ? 'checked' : ''}><span>Applicant has no driving licence / 客户没有驾照</span></label>${field('no_licence_note','Reason, e.g. who will drive the car / 原因，例如谁开这台车','text',c.no_licence_note || '','maxlength="300"')}<button class="secondary">Save licence status</button><p class="financeHint">When ticked, the driving licence is not required for handover. Save the completeness review again afterwards. / 打勾后不再要求驾照，之后请再保存一次审核。</p></form>` : ''}<p class="financeHint">Open a file to preview or download it securely. For a lender portal, upload only the required downloaded files. For email, attach the selected files manually in the approved email tool.</p><ul class="financeFiles">${files.map(f=>`<li><span>${esc(f.filename)}<br><small>${esc(f.category)}${f.covered_months?.length ? ' · '+esc(f.covered_months.join(', ')) : ''}</small></span><button class="textButton" data-file="${esc(f.id)}">Preview / download</button></li>`).join('')}</ul></section>`;
   const assignmentForm=main.querySelector('form[data-action="assign-admin"]');
   if(assignmentForm) updateAssignmentChoice(assignmentForm);
   main.querySelectorAll('[data-staff-identity]').forEach(hint=>updateStaffIdentity(hint.closest('form')));
@@ -339,6 +341,11 @@ main.addEventListener('submit', event => {
         if(outside&&!get('outside')) throw Error('Describe the car not in stock: model and year.');
         return void save(()=>api.setCaseVehicle(c,{stock:outside?null:choice,outside:outside?get('outside'):null,outside_plate:outside?get('outside_plate'):null,
           price:get('price')?Number(get('price')):null,confirmed_with:get('confirmed_with'),note:get('note')}),'Vehicle saved. Review prepared bank applications again before submitting.');
+      }
+      case 'no-licence': {
+        const flag=values.has('no_licence');
+        if(flag&&get('no_licence_note').length<5) throw Error('Give the reason (e.g. who will drive the car).');
+        return void save(()=>api.setNoLicence(c,flag,get('no_licence_note')),flag?'Recorded: applicant has no driving licence. Save the completeness review again.':'Driving licence is required again.');
       }
       case 'vehicle-notice': return void save(()=>api.ackVehicleNotice(c,get('note')),'Recorded that the bank was told about the vehicle change.');
       case 'handoff': return void save(()=>api.handoff(c,get('office'),get('note')),'Complete case handed over to the receiving coordinator.');
