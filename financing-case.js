@@ -1,7 +1,7 @@
 import {financingEnabled} from './financing-feature.mjs';
 // Do not initialize staff Auth or query new schema before rollout activation.
 const enabled=financingEnabled();
-const api=enabled?await import('./financing-data.js?v=no-licence-1'):null;
+const api=enabled?await import('./financing-data.js?v=doc-exceptions-1'):null;
 import {esc, rm} from './loan-ui.js';
 import {checklist, categoryProgress} from './document-fields.js';
 import {createDocumentPreview} from './document-preview.js?v=pdf-preview-1';
@@ -97,7 +97,8 @@ function render(message = '') {
   // "Items to follow up": real missing items only. Change notices (customer
   // updated details/files) are not missing items; live system checks are.
   const changeNotice = c && c.review_state !== 'complete' && (c.missing_items || []).some(isChangeNotice);
-  const followItems = c ? [...new Set([...(c.missing_items || []).filter(item => !isChangeNotice(item) && item !== 'Choose a vehicle'), ...(c.review_state === 'complete' ? [] : (w?.required_missing || []).filter(item => item !== 'Choose a vehicle'))])] : [];
+  const toFollow = c?.epf_status === 'later' && !files.some(f => f.category === 'epf') ? ['EPF statement — to follow / 稍后补'] : [];
+  const followItems = c ? [...toFollow, ...new Set([...(c.missing_items || []).filter(item => !isChangeNotice(item) && item !== 'Choose a vehicle'), ...(c.review_state === 'complete' ? [] : (w?.required_missing || []).filter(item => item !== 'Choose a vehicle'))])] : [];
   const canProcess = office && c.handed_at && ready;
   const selected = applications.find(a => a.id === c?.selected_application_id);
   const legacyHandover = !c && sourceKind==='intake' && !!source.handed_at;
@@ -130,9 +131,9 @@ function render(message = '') {
       ${canProcess ? `<details><summary>Add an institution application</summary>${institutions.some(i=>i.active) ? applicationForm(null,{c,files,institutions,staff}) : '<p>Ask Super Admin to configure verified institution details first. No real institutions or email recipients are supplied automatically.</p>'}</details>` : !c.handed_at ? '<p>Complete the Salesman review and explicit Admin handover first.</p>' : ''}</section>
     ${user.role === 'super_admin' ? institutionHTML(institutions) : ''}
     <section class="financeSection"><details id="financeCaseHistory"><summary>Case history</summary>${historyHTML(w.history || [],person,applications)}</details></section>`}
-    <section class="financeSection"><h2>Customer documents.</h2><p>${files.length} available files · ${esc(source.applicant_type || 'Applicant type not set')}</p><ul>${checklist(source.applicant_type).map(item=>`<li>${esc(item.label)} · ${item.key === 'driving_license' && c?.no_driving_licence && !files.some(f => f.category === 'driving_license') ? 'Not needed — applicant has no driving licence / 客户没有驾照' : esc(categoryProgress(item, files))}</li>`).join('')}</ul>
-    ${c?.no_driving_licence ? `<p class="financeNotice"><strong>客户没有驾照 Applicant has no driving licence:</strong> ${esc(c.no_licence_note)}. Tell the bank when submitting. / 送银行时请告诉银行。</p>` : ''}
-    ${c && ((sales && !c.handed_at) || office) ? `<form data-action="no-licence" class="financeNoLicence"><label class="checkRow"><input type="checkbox" name="no_licence" ${c.no_driving_licence ? 'checked' : ''}><span>Applicant has no driving licence / 客户没有驾照</span></label>${field('no_licence_note','Reason, e.g. who will drive the car / 原因，例如谁开这台车','text',c.no_licence_note || '','maxlength="300"')}<button class="secondary">Save licence status</button><p class="financeHint">When ticked, the driving licence is not required for handover. Save the completeness review again afterwards. / 打勾后不再要求驾照，之后请再保存一次审核。</p></form>` : ''}<p class="financeHint">Open a file to preview or download it securely. For a lender portal, upload only the required downloaded files. For email, attach the selected files manually in the approved email tool.</p><ul class="financeFiles">${files.map(f=>`<li><span>${esc(f.filename)}<br><small>${esc(f.category)}${f.covered_months?.length ? ' · '+esc(f.covered_months.join(', ')) : ''}</small></span><button class="textButton" data-file="${esc(f.id)}">Preview / download</button></li>`).join('')}</ul></section>`;
+    <section class="financeSection"><h2>Customer documents.</h2><p>${files.length} available files · ${esc(source.applicant_type || 'Applicant type not set')}</p><ul>${checklist(source.applicant_type).map(item=>`<li>${esc(item.label)} · ${esc(docLine(item, files, c))}</li>`).join('')}</ul>
+    ${exceptionNotice(c)}
+    ${c && ((sales && !c.handed_at) || office) ? exceptionForm(c, source.applicant_type) : ''}<p class="financeHint">Open a file to preview or download it securely. For a lender portal, upload only the required downloaded files. For email, attach the selected files manually in the approved email tool.</p><ul class="financeFiles">${files.map(f=>`<li><span>${esc(f.filename)}<br><small>${esc(f.category)}${f.covered_months?.length ? ' · '+esc(f.covered_months.join(', ')) : ''}</small></span><button class="textButton" data-file="${esc(f.id)}">Preview / download</button></li>`).join('')}</ul></section>`;
   const assignmentForm=main.querySelector('form[data-action="assign-admin"]');
   if(assignmentForm) updateAssignmentChoice(assignmentForm);
   main.querySelectorAll('[data-staff-identity]').forEach(hint=>updateStaffIdentity(hint.closest('form')));
@@ -165,6 +166,34 @@ function vehicleHTML(cv) {
       <p class="financeHint">Take the geran / VOC from Drive “2. RC GERAN COPY” as usual and attach it in the bank application. The car must be decided before submission review. Changing it sends prepared applications back to review.<br>车卡照常从 Drive「2. RC GERAN COPY」拿，附进银行申请。送件审核前一定要先定车；改车后，已准备好的申请要重新审核。</p>
       <button class="primary">Save vehicle</button></form>`
     : `<p class="financeHint">${cv.decided ? 'The Submission Admin has decided the car for bank submission.' : 'The Submission Admin confirms the car with you or Edda at bank submission.'}</p>`}</section>`;
+}
+// Document exceptions: no driving licence (stand-alone / licensed guarantor)
+// and EPF none / to follow. Notes optional. Utility bill is an optional upload.
+const licenceBasis = {standalone: 'stand-alone application / 单独申请', guarantor: 'licensed guarantor supports / 有驾照担保人支持'};
+const epfText = {none: 'no EPF contribution / 没有扣 EPF', later: 'to follow / 稍后补'};
+function docLine(item, files, c) {
+  const has = files.some(f => f.category === item.key);
+  if (item.key === 'driving_license' && c?.no_driving_licence && !has) return 'Not needed — no driving licence / 没有驾照' + (c.licence_basis ? ' (' + licenceBasis[c.licence_basis] + ')' : '');
+  if (item.key === 'epf' && c?.epf_status && !has) return c.epf_status === 'later' ? 'To follow — not needed for handover / 稍后补' : 'Not needed — ' + epfText.none;
+  return categoryProgress(item, files);
+}
+function exceptionNotice(c) {
+  if (!c || (!c.no_driving_licence && !c.epf_status)) return '';
+  const parts = [c.no_driving_licence ? '没有驾照 No driving licence' + (c.licence_basis ? ' — ' + licenceBasis[c.licence_basis] : '') : '', c.epf_status ? 'EPF: ' + epfText[c.epf_status] : ''].filter(Boolean);
+  return `<p class="financeNotice"><strong>${esc(parts.join(' · '))}</strong>${c.doc_exception_note ? ' · ' + esc(c.doc_exception_note) : ''}. Choose a lender that accepts this and tell the bank when submitting. / 请选接受的贷款公司，送件时告诉银行。</p>`;
+}
+function exceptionForm(c, kind) {
+  return `<form data-action="doc-exceptions" class="financeNoLicence"><fieldset class="field"><legend>Driving licence / 驾照</legend>
+    <label class="checkRow"><input type="radio" name="licence" value="" ${!c.no_driving_licence ? 'checked' : ''}><span>Applicant has a licence — must be uploaded / 有驾照（一定要上传）</span></label>
+    <label class="checkRow"><input type="radio" name="licence" value="none" ${c.no_driving_licence && !c.licence_basis ? 'checked' : ''}><span>No driving licence / 没有驾照</span></label>
+    <label class="checkRow"><input type="radio" name="licence" value="standalone" ${c.licence_basis === 'standalone' ? 'checked' : ''}><span>No licence — stand-alone application / 没驾照，单独申请</span></label>
+    <label class="checkRow"><input type="radio" name="licence" value="guarantor" ${c.licence_basis === 'guarantor' ? 'checked' : ''}><span>No licence — licensed guarantor supports / 没驾照，有驾照担保人支持</span></label></fieldset>
+    ${kind === 'worker' ? `<fieldset class="field"><legend>EPF</legend>
+    <label class="checkRow"><input type="radio" name="epf" value="" ${!c.epf_status ? 'checked' : ''}><span>EPF statement uploaded / required / 要上传 EPF</span></label>
+    <label class="checkRow"><input type="radio" name="epf" value="none" ${c.epf_status === 'none' ? 'checked' : ''}><span>No EPF — payslip has no EPF contribution / 没有扣 EPF</span></label>
+    <label class="checkRow"><input type="radio" name="epf" value="later" ${c.epf_status === 'later' ? 'checked' : ''}><span>EPF to follow — continue without it now / 稍后补</span></label></fieldset>` : ''}
+    ${field('doc_exception_note','Note (optional) / 备注（可不填）','text',c.doc_exception_note || '','maxlength="300"')}
+    <button class="secondary">Save document status</button><p class="financeHint">Then save the completeness review again. / 保存后请再保存一次审核。</p></form>`;
 }
 function applicationForm(a, {c, files, institutions, staff}) {
   const choices = institutions.filter(i => i.active || i.id === a?.institution_id);
@@ -342,10 +371,9 @@ main.addEventListener('submit', event => {
         return void save(()=>api.setCaseVehicle(c,{stock:outside?null:choice,outside:outside?get('outside'):null,outside_plate:outside?get('outside_plate'):null,
           price:get('price')?Number(get('price')):null,confirmed_with:get('confirmed_with'),note:get('note')}),'Vehicle saved. Review prepared bank applications again before submitting.');
       }
-      case 'no-licence': {
-        const flag=values.has('no_licence');
-        if(flag&&get('no_licence_note').length<5) throw Error('Give the reason (e.g. who will drive the car).');
-        return void save(()=>api.setNoLicence(c,flag,get('no_licence_note')),flag?'Recorded: applicant has no driving licence. Save the completeness review again.':'Driving licence is required again.');
+      case 'doc-exceptions': {
+        const licence=get('licence');
+        return void save(()=>api.setDocExceptions(c,{no_licence:!!licence,basis:['standalone','guarantor'].includes(licence)?licence:null,epf:get('epf')||null,note:get('doc_exception_note')}),'Document status saved. Save the completeness review again.');
       }
       case 'vehicle-notice': return void save(()=>api.ackVehicleNotice(c,get('note')),'Recorded that the bank was told about the vehicle change.');
       case 'handoff': return void save(()=>api.handoff(c,get('office'),get('note')),'Complete case handed over to the receiving coordinator.');
